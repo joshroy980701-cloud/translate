@@ -10,7 +10,11 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.PixelFormat
+import android.graphics.Rect
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.media.AudioAttributes
@@ -29,21 +33,29 @@ import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.app.NotificationCompat
+import com.google.android.gms.tasks.Tasks
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.japanese.JapaneseTextRecognizerOptions
 import com.google.mlkit.vision.text.korean.KoreanTextRecognizerOptions
-import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import com.k2fsa.sherpa.onnx.OfflineModelConfig
 import com.k2fsa.sherpa.onnx.OfflineRecognizer
 import com.k2fsa.sherpa.onnx.OfflineRecognizerConfig
 import com.k2fsa.sherpa.onnx.OfflineSenseVoiceModelConfig
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
+import kotlin.math.abs
 import kotlin.math.sqrt
 
 class LiveTranslateService : Service() {
+
+    companion object {
+        const val MODE_FEED = "feed"       // 社群邊划邊翻模式
+        const val MODE_STREAM = "stream"   // 直播語音+留言雙軌模式
+    }
 
     private var mediaProjection: MediaProjection? = null
     private var virtualDisplay: VirtualDisplay? = null
@@ -59,8 +71,14 @@ class LiveTranslateService : Service() {
     @Volatile
     private var isRunning = false
     @Volatile
-    private var ocrEnabled = true
-    private val seenLines = ArrayDeque<String>()
+    private var currentMode = MODE_FEED
+    @Volatile
+    private var isCollapsed = false
+
+    private val isOcrBusy = AtomicBoolean(false)
+    private var prevThumb: IntArray? = null
+    private val recentFeedItems = ArrayDeque<String>()
+    private val seenStreamLines = ArrayDeque<String>()
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -73,26 +91,31 @@ class LiveTranslateService : Service() {
             intent.getParcelableExtra("DATA")
         } ?: return START_NOT_STICKY
 
-        val sourceLang = intent.getStringExtra("SOURCE_LANG") ?: "ja"
+        val sourceLang = intent.getStringExtra("SOURCE_LANG") ?: "auto"
+        val targetLang = intent.getStringExtra("TARGET_LANG") ?: "zh"
+        currentMode = intent.getStringExtra("START_MODE") ?: MODE_FEED
         val glossaryRaw = intent.getStringExtra("GLOSSARY") ?: ""
         val glossaryMap = parseGlossary(glossaryRaw)
 
         startForegroundNotification()
         setupOverlayWindow()
+        refreshModeUI()
 
         val projectionManager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
         mediaProjection = projectionManager.getMediaProjection(resultCode, data)
 
-        translator = OfflineTranslator(sourceLang, glossaryMap)
-        translator?.prepareModel(
+        translator = OfflineTranslator(sourceLang, targetLang, glossaryMap)
+        translator?.prepareDefaultModel(
             onReady = {
-                updateVoiceText("[系統] 離線引擎已就緒，開始擷取直播聲音與畫面...")
+                updateStatusTitle(
+                    if (currentMode == MODE_FEED) "● 邊划邊翻運行中" else "● 直播雙軌運行中"
+                )
                 isRunning = true
                 startOfflineSpeechRecognition()
-                startScreenChatOcr(sourceLang)
+                startContinuousScreenOcr(sourceLang)
             },
             onError = { err ->
-                updateVoiceText("[錯誤] 語言包下載失敗: $err")
+                updatePrimaryText("[錯誤] 離線語言包下載失敗: $err")
             }
         )
 
@@ -113,12 +136,12 @@ class LiveTranslateService : Service() {
     private fun startForegroundNotification() {
         val channelId = "oshi_translate_channel"
         val manager = getSystemService(NotificationManager::class.java)
-        val channel = NotificationChannel(channelId, "直播即時翻譯", NotificationManager.IMPORTANCE_LOW)
+        val channel = NotificationChannel(channelId, "即時畫面與語音翻譯", NotificationManager.IMPORTANCE_LOW)
         manager.createNotificationChannel(channel)
 
         val notification: Notification = NotificationCompat.Builder(this, channelId)
-            .setContentTitle("OshiLive 離線翻譯運行中")
-            .setContentText("正在即時翻譯直播語音與畫面留言")
+            .setContentTitle("OshiLive 離線即時翻譯運行中")
+            .setContentText("支援社群滑動邊划邊翻與直播雙軌字幕")
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .build()
 
@@ -142,13 +165,38 @@ class LiveTranslateService : Service() {
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            y = 140
+            y = 110
         }
 
-        val btnToggleOcr = overlayView!!.findViewById<TextView>(R.id.btnToggleOcr)
-        btnToggleOcr.setOnClickListener {
-            ocrEnabled = !ocrEnabled
-            btnToggleOcr.text = if (ocrEnabled) "留言翻譯: 開" else "留言翻譯: 關"
+        val btnToggleMode = overlayView!!.findViewById<TextView>(R.id.btnToggleMode)
+        val btnClearFeed = overlayView!!.findViewById<TextView>(R.id.btnClearFeed)
+        val btnToggleCollapse = overlayView!!.findViewById<TextView>(R.id.btnToggleCollapse)
+        val layoutBody = overlayView!!.findViewById<LinearLayout>(R.id.layoutOverlayBody)
+
+        btnToggleMode.setOnClickListener {
+            currentMode = if (currentMode == MODE_FEED) MODE_STREAM else MODE_FEED
+            prevThumb = null
+            recentFeedItems.clear()
+            seenStreamLines.clear()
+            refreshModeUI()
+        }
+
+        btnClearFeed.setOnClickListener {
+            recentFeedItems.clear()
+            seenStreamLines.clear()
+            prevThumb = null
+            updatePrimaryText(
+                if (currentMode == MODE_FEED) "已清空，繼續滑動頁面即可即時翻譯..."
+                else "[語音] 等待主播說話..."
+            )
+            updateSecondaryText("")
+        }
+
+        btnToggleCollapse.setOnClickListener {
+            isCollapsed = !isCollapsed
+            layoutBody.visibility = if (isCollapsed) View.GONE else View.VISIBLE
+            btnToggleCollapse.text = if (isCollapsed) "展開" else "收合"
+            prevThumb = null
         }
 
         var initialY = 0
@@ -170,6 +218,23 @@ class LiveTranslateService : Service() {
         }
 
         windowManager.addView(overlayView, params)
+    }
+
+    private fun refreshModeUI() {
+        mainHandler.post {
+            val btnToggleMode = overlayView?.findViewById<TextView>(R.id.btnToggleMode)
+            if (currentMode == MODE_FEED) {
+                btnToggleMode?.text = "模式: 社群滑動"
+                updateStatusTitle("● 邊划邊翻運行中")
+                updatePrimaryText("滑動社群頁面，外文貼文將即時翻譯於此...")
+                updateSecondaryText("")
+            } else {
+                btnToggleMode?.text = "模式: 直播雙軌"
+                updateStatusTitle("● 直播雙軌運行中")
+                updatePrimaryText("[語音] 等待主播說話...")
+                updateSecondaryText("[留言] 等待螢幕留言更新...")
+            }
+        }
     }
 
     @SuppressLint("MissingPermission")
@@ -215,13 +280,21 @@ class LiveTranslateService : Service() {
 
                 audioRecord?.startRecording()
 
-                val readChunk = ShortArray(1600) // 每 0.1 秒讀取一次
+                val readChunk = ShortArray(1600)
                 val speechBuffer = mutableListOf<Float>()
                 var isSpeaking = false
                 var lastVoiceMs = System.currentTimeMillis()
                 var chunkStartMs = System.currentTimeMillis()
 
                 while (isRunning) {
+                    // 社群滑動模式下暫停語音轉錄以節省電量與算力
+                    if (currentMode != MODE_STREAM) {
+                        speechBuffer.clear()
+                        isSpeaking = false
+                        Thread.sleep(250)
+                        continue
+                    }
+
                     val readCount = audioRecord?.read(readChunk, 0, readChunk.size) ?: 0
                     if (readCount <= 0) continue
 
@@ -259,9 +332,11 @@ class LiveTranslateService : Service() {
                                 val rawText = recognizer?.getResult(stream)?.text?.trim() ?: ""
                                 stream.release()
 
-                                if (rawText.isNotEmpty()) {
-                                    translator?.translate(rawText) { translated ->
-                                        updateVoiceText("[語音] $rawText\n👉 $translated")
+                                if (rawText.isNotEmpty() && currentMode == MODE_STREAM) {
+                                    translator?.translateSmart(rawText, skipIfSameAsTarget = false) { translated ->
+                                        if (!translated.isNullOrEmpty() && currentMode == MODE_STREAM) {
+                                            updatePrimaryText("[語音] $rawText\n👉 $translated")
+                                        }
                                     }
                                 }
                             }
@@ -269,20 +344,23 @@ class LiveTranslateService : Service() {
                     }
                 }
             } catch (e: Exception) {
-                updateVoiceText("[語音錯誤] ${e.message}")
+                if (currentMode == MODE_STREAM) {
+                    updatePrimaryText("[語音錯誤] ${e.message}")
+                }
             }
         }
     }
 
-    private fun startScreenChatOcr(sourceLang: String) {
+    private fun startContinuousScreenOcr(sourceLang: String) {
         val metrics = resources.displayMetrics
-        val width = metrics.widthPixels / 2
-        val height = metrics.heightPixels / 2
+        val scale = 0.5f
+        val width = (metrics.widthPixels * scale).toInt()
+        val height = (metrics.heightPixels * scale).toInt()
         val density = metrics.densityDpi
 
         imageReader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2)
         virtualDisplay = mediaProjection?.createVirtualDisplay(
-            "OshiOcrDisplay",
+            "OshiScrollOcrDisplay",
             width,
             height,
             density,
@@ -292,16 +370,16 @@ class LiveTranslateService : Service() {
             null
         )
 
-        val textRecognizer = when (sourceLang) {
-            "ko" -> TextRecognition.getClient(KoreanTextRecognizerOptions.Builder().build())
-            "en" -> TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
-            else -> TextRecognition.getClient(JapaneseTextRecognizerOptions.Builder().build())
-        }
+        val jaLatinRecognizer = TextRecognition.getClient(JapaneseTextRecognizerOptions.Builder().build())
+        val koRecognizer = TextRecognition.getClient(KoreanTextRecognizerOptions.Builder().build())
 
-        thread(name = "OfflineOcrThread") {
+        thread(name = "ScrollOcrThread") {
             while (isRunning) {
-                Thread.sleep(1500)
-                if (!ocrEnabled) continue
+                // 社群滑動模式每 400ms 高頻偵測一次；直播留言模式每 1400ms 偵測一次
+                val sleepMs = if (currentMode == MODE_FEED) 400L else 1400L
+                Thread.sleep(sleepMs)
+
+                if (isCollapsed || isOcrBusy.get()) continue
 
                 val image = imageReader?.acquireLatestImage() ?: continue
                 try {
@@ -311,58 +389,217 @@ class LiveTranslateService : Service() {
                     val rowStride = plane.rowStride
                     val rowPadding = rowStride - pixelStride * width
 
-                    val fullBitmap = Bitmap.createBitmap(
+                    val rawBitmap = Bitmap.createBitmap(
                         width + rowPadding / pixelStride,
                         height,
                         Bitmap.Config.ARGB_8888
                     )
-                    fullBitmap.copyPixelsFromBuffer(buffer)
+                    rawBitmap.copyPixelsFromBuffer(buffer)
 
-                    // 僅裁切螢幕下半部（直式觀看直播時的留言區位置），降低誤判與耗電
-                    val cropTop = height / 2
-                    val chatBitmap = Bitmap.createBitmap(fullBitmap, 0, cropTop, width, height - cropTop)
-                    fullBitmap.recycle()
+                    val screenBitmap = Bitmap.createBitmap(rawBitmap, 0, 0, width, height)
+                    rawBitmap.recycle()
 
-                    val inputImage = InputImage.fromBitmap(chatBitmap, 0)
-                    textRecognizer.process(inputImage)
-                        .addOnSuccessListener { visionText ->
-                            val newComments = mutableListOf<String>()
-                            for (block in visionText.textBlocks) {
-                                val line = block.text.replace("\n", " ").trim()
-                                if (line.length >= 2 && !seenLines.contains(line)) {
-                                    if (seenLines.size >= 30) seenLines.removeFirst()
-                                    seenLines.addLast(line)
-                                    newComments.add(line)
-                                }
-                            }
-                            if (newComments.isNotEmpty()) {
-                                val batch = newComments.takeLast(3).joinToString(" | ")
-                                translator?.translate(batch) { translated ->
-                                    updateChatText("[留言] $translated")
-                                }
-                            }
-                            chatBitmap.recycle()
-                        }
-                        .addOnFailureListener {
-                            chatBitmap.recycle()
-                        }
+                    // 關鍵機制：把懸浮翻譯框自身在螢幕上的座標塗黑遮罩，徹底杜絕重複辨識自己！
+                    maskOverlayArea(screenBitmap, scale)
+
+                    // 畫面變動偵測：手指沒滑動、畫面沒變化時直接跳過，不耗電也不洗版
+                    if (!hasFrameChanged(screenBitmap)) {
+                        screenBitmap.recycle()
+                        continue
+                    }
+
+                    val targetBitmap = if (currentMode == MODE_STREAM) {
+                        // 直播模式只截取下半部留言區
+                        val cropTop = height / 2
+                        val chatBmp = Bitmap.createBitmap(screenBitmap, 0, cropTop, width, height - cropTop)
+                        screenBitmap.recycle()
+                        chatBmp
+                    } else {
+                        // 社群邊划邊翻模式：去掉頂部狀態列(約 5%)，掃描整個可滑動動態區
+                        val topMargin = (height * 0.05f).toInt()
+                        val feedBmp = Bitmap.createBitmap(screenBitmap, 0, topMargin, width, height - topMargin)
+                        screenBitmap.recycle()
+                        feedBmp
+                    }
+
+                    isOcrBusy.set(true)
+                    processBitmapOcr(targetBitmap, sourceLang, jaLatinRecognizer, koRecognizer)
                 } catch (_: Exception) {
+                    isOcrBusy.set(false)
                 } finally {
                     image.close()
+                }
+            }
+            jaLatinRecognizer.close()
+            koRecognizer.close()
+        }
+    }
+
+    private fun maskOverlayArea(bitmap: Bitmap, scale: Float) {
+        val view = overlayView ?: return
+        val loc = IntArray(2)
+        view.getLocationOnScreen(loc)
+        if (view.width <= 0 || view.height <= 0) return
+
+        val canvas = Canvas(bitmap)
+        val paint = Paint().apply {
+            color = Color.BLACK
+            style = Paint.Style.FILL
+        }
+        val left = (loc[0] * scale).toFloat()
+        val top = (loc[1] * scale).toFloat()
+        val right = ((loc[0] + view.width) * scale).toFloat()
+        val bottom = ((loc[1] + view.height) * scale).toFloat()
+        canvas.drawRect(Rect(left.toInt(), top.toInt(), right.toInt(), bottom.toInt()), paint)
+    }
+
+    private fun hasFrameChanged(bitmap: Bitmap): Boolean {
+        val thumb = Bitmap.createScaledBitmap(bitmap, 32, 64, false)
+        val pixels = IntArray(32 * 64)
+        thumb.getPixels(pixels, 0, 32, 0, 0, 32, 64)
+        thumb.recycle()
+
+        val luma = IntArray(pixels.size) { i ->
+            val p = pixels[i]
+            (((p shr 16) and 0xFF) + ((p shr 8) and 0xFF) + (p and 0xFF)) / 3
+        }
+
+        val prev = prevThumb
+        if (prev == null) {
+            prevThumb = luma
+            return true
+        }
+
+        var diffSum = 0L
+        for (i in luma.indices) {
+            diffSum += abs(luma[i] - prev[i])
+        }
+        val avgDiff = diffSum.toFloat() / luma.size
+        return if (avgDiff >= 3.2f) {
+            prevThumb = luma
+            true
+        } else {
+            false
+        }
+    }
+
+    private fun processBitmapOcr(
+        bitmap: Bitmap,
+        sourceLang: String,
+        jaLatinRecognizer: com.google.mlkit.vision.text.TextRecognizer,
+        koRecognizer: com.google.mlkit.vision.text.TextRecognizer
+    ) {
+        thread(name = "OcrWorker") {
+            try {
+                val inputImage = InputImage.fromBitmap(bitmap, 0)
+                val extractedBlocks = LinkedHashSet<String>()
+
+                if (sourceLang == "ko") {
+                    val res = Tasks.await(koRecognizer.process(inputImage))
+                    res.textBlocks.forEach { extractedBlocks.add(it.text) }
+                } else if (sourceLang == "auto") {
+                    val resJa = Tasks.await(jaLatinRecognizer.process(inputImage))
+                    resJa.textBlocks.forEach { extractedBlocks.add(it.text) }
+                    // 若畫面包含韓文字元，自動補跑韓文辨識
+                    if (resJa.text.any { it in '\uAC00'..'\uD7AF' }) {
+                        val resKo = Tasks.await(koRecognizer.process(inputImage))
+                        resKo.textBlocks.forEach { extractedBlocks.add(it.text) }
+                    }
+                } else {
+                    val res = Tasks.await(jaLatinRecognizer.process(inputImage))
+                    res.textBlocks.forEach { extractedBlocks.add(it.text) }
+                }
+
+                if (currentMode == MODE_FEED) {
+                    handleFeedBlocks(extractedBlocks.toList())
+                } else {
+                    handleStreamChatBlocks(extractedBlocks.toList())
+                }
+            } catch (_: Exception) {
+            } finally {
+                bitmap.recycle()
+                isOcrBusy.set(false)
+            }
+        }
+    }
+
+    private fun isNoiseText(text: String): Boolean {
+        if (text.length < 3) return true
+        // 過濾純數字、時間標記（如 2h, 15m, 12:30）、@帳號ID、網址
+        if (text.matches(Regex("^[0-9.,KkMmWw萬億:：/\\-\\s]+$"))) return true
+        if (text.matches(Regex("^[0-9]+[smhd分時天]$"))) return true
+        if (text.startsWith("@") && !text.contains(" ")) return true
+        if (text.startsWith("http://") || text.startsWith("https://")) return true
+        return false
+    }
+
+    private fun handleFeedBlocks(rawBlocks: List<String>) {
+        val candidateParagraphs = rawBlocks
+            .map { it.replace("\n", " ").replace(Regex("\\s+"), " ").trim() }
+            .filter { !isNoiseText(it) }
+            .take(5) // 單幀最多處理 5 個主要段落，兼顧速度與閱讀焦點
+
+        for (paragraph in candidateParagraphs) {
+            if (currentMode != MODE_FEED) break
+            translator?.translateSmart(paragraph, skipIfSameAsTarget = true) { translated ->
+                if (!translated.isNullOrEmpty() && currentMode == MODE_FEED) {
+                    val previewOrig = if (paragraph.length > 26) paragraph.take(26) + "…" else paragraph
+                    val cardEntry = "▸ $translated\n   ($previewOrig)"
+
+                    synchronized(recentFeedItems) {
+                        // 避免重複加入完全相同的譯文
+                        if (recentFeedItems.none { it.startsWith("▸ $translated") }) {
+                            if (recentFeedItems.size >= 3) recentFeedItems.removeFirst()
+                            recentFeedItems.addLast(cardEntry)
+
+                            val latest = recentFeedItems.lastOrNull() ?: ""
+                            val older = recentFeedItems.dropLast(1).reversed().joinToString("\n")
+                            updatePrimaryText(latest)
+                            updateSecondaryText(older)
+                        }
+                    }
                 }
             }
         }
     }
 
-    private fun updateVoiceText(text: String) {
-        mainHandler.post {
-            overlayView?.findViewById<TextView>(R.id.tvVoiceSub)?.text = text
+    private fun handleStreamChatBlocks(rawBlocks: List<String>) {
+        val newComments = mutableListOf<String>()
+        for (block in rawBlocks) {
+            val line = block.replace("\n", " ").trim()
+            if (!isNoiseText(line) && !seenStreamLines.contains(line)) {
+                if (seenStreamLines.size >= 30) seenStreamLines.removeFirst()
+                seenStreamLines.addLast(line)
+                newComments.add(line)
+            }
+        }
+        if (newComments.isNotEmpty()) {
+            val batch = newComments.takeLast(3).joinToString(" | ")
+            translator?.translateSmart(batch, skipIfSameAsTarget = false) { translated ->
+                if (!translated.isNullOrEmpty() && currentMode == MODE_STREAM) {
+                    updateSecondaryText("[留言] $translated")
+                }
+            }
         }
     }
 
-    private fun updateChatText(text: String) {
+    private fun updateStatusTitle(text: String) {
         mainHandler.post {
-            overlayView?.findViewById<TextView>(R.id.tvChatSub)?.text = text
+            overlayView?.findViewById<TextView>(R.id.tvOverlayTitle)?.text = text
+        }
+    }
+
+    private fun updatePrimaryText(text: String) {
+        mainHandler.post {
+            overlayView?.findViewById<TextView>(R.id.tvPrimarySub)?.text = text
+        }
+    }
+
+    private fun updateSecondaryText(text: String) {
+        mainHandler.post {
+            val tv = overlayView?.findViewById<TextView>(R.id.tvSecondarySub)
+            tv?.visibility = if (text.isEmpty()) View.GONE else View.VISIBLE
+            tv?.text = text
         }
     }
 
