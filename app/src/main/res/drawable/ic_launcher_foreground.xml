@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- 後層卡片：天藍色譯文視窗 -->
+    <path
+        android:fillColor="#152E4A"
+        android:pathData="M46,40 L70,40 Q78,40 78,48 L78,68 Q78,76 70,76 L46,76 Q38,76 38,68 L38,48 Q38,40 46,40 Z"
+        android:strokeColor="#38BDF8"
+        android:strokeWidth="2" />
+
+    <!-- 後層卡片底部譯文光條 -->
+    <path
+        android:pathData="M46,70 L67,70"
+        android:strokeColor="#7DD3FC"
+        android:strokeLineCap="round"
+        android:strokeWidth="2.4" />
+
+    <!-- 前層主卡片：翡翠綠即時收音與動態框 -->
+    <path
+        android:fillColor="#111622"
+        android:pathData="M37,30 L61,30 Q70,30 70,39 L70,57 Q70,66 61,66 L37,66 Q28,66 28,57 L28,39 Q28,30 37,30 Z"
+        android:strokeColor="#34D399"
+        android:strokeWidth="2.2" />
+
+    <!-- 左側即時語音波紋（3 條音浪） -->
+    <path
+        android:pathData="M37,43 L37,53"
+        android:strokeColor="#34D399"
+        android:strokeLineCap="round"
+        android:strokeWidth="2.8" />
+    <path
+        android:pathData="M42,39 L42,57"
+        android:strokeColor="#6EE7B7"
+        android:strokeLineCap="round"
+        android:strokeWidth="2.8" />
+    <path
+        android:pathData="M47,43 L47,53"
+        android:strokeColor="#34D399"
+        android:strokeLineCap="round"
+        android:strokeWidth="2.8" />
+
+    <!-- 右側雙語字幕線條 -->
+    <path
+        android:pathData="M53,44 L63,44"
+        android:strokeColor="#F8FAFC"
+        android:strokeLineCap="round"
+        android:strokeWidth="2.6" />
+    <path
+        android:pathData="M53,52 L60,52"
+        android:strokeColor="#38BDF8"
+        android:strokeLineCap="round"
+        android:strokeWidth="2.6" />
+
+    <!-- 右上角暖金應援星芒 -->
+    <path
+        android:fillColor="#FBBF24"
+        android:pathData="M74,23 Q74,30 81,30 Q74,30 74,37 Q74,30 67,30 Q74,30 74,23 Z" />
+</vector>
