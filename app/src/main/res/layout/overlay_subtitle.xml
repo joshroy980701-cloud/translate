@@ -3,8 +3,8 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:background="@android:color/transparent"
-    android:paddingHorizontal="14dp"
-    android:paddingVertical="6dp">
+    android:paddingHorizontal="12dp"
+    android:paddingVertical="4dp">
 
     <LinearLayout
         android:id="@+id/overlayRoot"
@@ -13,9 +13,9 @@
         android:background="@drawable/bg_overlay_glass"
         android:elevation="8dp"
         android:orientation="vertical"
-        android:paddingHorizontal="16dp"
-        android:paddingTop="8dp"
-        android:paddingBottom="14dp">
+        android:paddingHorizontal="14dp"
+        android:paddingTop="7dp"
+        android:paddingBottom="12dp">
 
         <!-- 頂部置中拖曳指示條 -->
         <View
@@ -25,7 +25,7 @@
             android:layout_marginBottom="6dp"
             android:background="#475569" />
 
-        <!-- 控制與狀態列 -->
+        <!-- 控制與模式切換列 -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -37,55 +37,87 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:text="● LIVE 離線即時字幕"
+                android:text="● 邊划邊翻運行中"
                 android:textColor="#34D399"
                 android:textSize="11sp"
                 android:textStyle="bold" />
 
             <TextView
-                android:id="@+id/btnToggleOcr"
+                android:id="@+id/btnToggleMode"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:background="@drawable/bg_pill_selector"
-                android:paddingHorizontal="10dp"
+                android:paddingHorizontal="9dp"
                 android:paddingVertical="3dp"
-                android:text="留言翻譯: 開"
+                android:text="模式: 社群滑動"
+                android:textColor="#38BDF8"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/btnClearFeed"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:background="@drawable/bg_pill_selector"
+                android:paddingHorizontal="8dp"
+                android:paddingVertical="3dp"
+                android:text="清空"
+                android:textColor="#94A3B8"
+                android:textSize="11sp" />
+
+            <TextView
+                android:id="@+id/btnToggleCollapse"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:background="@drawable/bg_pill_selector"
+                android:paddingHorizontal="8dp"
+                android:paddingVertical="3dp"
+                android:text="收合"
                 android:textColor="#FBBF24"
                 android:textSize="11sp"
                 android:textStyle="bold" />
         </LinearLayout>
 
-        <!-- 細膩分隔線 -->
-        <View
-            android:layout_width="match_parent"
-            android:layout_height="1dp"
-            android:layout_marginVertical="8dp"
-            android:background="#1FFFFFFF" />
-
-        <!-- 主播語音翻譯 -->
-        <TextView
-            android:id="@+id/tvVoiceSub"
+        <!-- 可收合的譯文顯示區 -->
+        <LinearLayout
+            android:id="@+id/layoutOverlayBody"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:lineSpacingExtra="3dp"
-            android:shadowColor="#CC000000"
-            android:shadowDx="0"
-            android:shadowDy="1"
-            android:shadowRadius="3"
-            android:text="[語音] 等待主播說話..."
-            android:textColor="#F8FAFC"
-            android:textSize="15sp"
-            android:textStyle="bold" />
+            android:orientation="vertical">
 
-        <!-- 螢幕留言翻譯 -->
-        <TextView
-            android:id="@+id/tvChatSub"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:lineSpacingExtra="2dp"
-            android:text="[留言] 等待螢幕留言更新..."
-            android:textColor="#7DD3FC"
-            android:textSize="13sp" />
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:layout_marginVertical="8dp"
+                android:background="#1FFFFFFF" />
+
+            <TextView
+                android:id="@+id/tvPrimarySub"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:lineSpacingExtra="3dp"
+                android:maxLines="6"
+                android:shadowColor="#CC000000"
+                android:shadowDx="0"
+                android:shadowDy="1"
+                android:shadowRadius="3"
+                android:text="滑動社群頁面，外文貼文將即時翻譯於此..."
+                android:textColor="#F8FAFC"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tvSecondarySub"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:lineSpacingExtra="2dp"
+                android:maxLines="4"
+                android:text=""
+                android:textColor="#7DD3FC"
+                android:textSize="13sp" />
+        </LinearLayout>
     </LinearLayout>
 </FrameLayout>
