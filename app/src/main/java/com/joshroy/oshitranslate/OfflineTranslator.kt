@@ -1,5 +1,6 @@
 package com.joshroy.oshitranslate
 
+import android.icu.text.Transliterator
 import com.google.mlkit.common.model.DownloadConditions
 import com.google.mlkit.nl.languageid.LanguageIdentification
 import com.google.mlkit.nl.translate.TranslateLanguage
@@ -14,13 +15,40 @@ class OfflineTranslator(
     private val glossary: Map<String, String>
 ) {
     private val targetLang: String = mapToMlKitLang(targetLangCode) ?: TranslateLanguage.CHINESE
+    private val isTargetTraditionalZh: Boolean = targetLang == TranslateLanguage.CHINESE
     private val langIdentifier = LanguageIdentification.getClient()
     private val translators = ConcurrentHashMap<String, Translator>()
     private val readyPairs = ConcurrentHashMap.newKeySet<String>()
 
-    private val cache = object : LinkedHashMap<String, String>(128, 0.75f, true) {
+    private val s2tTransliterator: Transliterator? = try {
+        Transliterator.getInstance("Simplified-Traditional")
+    } catch (_: Exception) {
+        null
+    }
+
+    private val twTermReplacements = listOf(
+        "视频" to "影片",
+        "软件" to "軟體",
+        "硬件" to "硬體",
+        "网络" to "網路",
+        "默认" to "預設",
+        "信息" to "訊息",
+        "屏幕" to "螢幕",
+        "点赞" to "按讚",
+        "评论" to "留言",
+        "关注" to "追蹤",
+        "博主" to "推主",
+        "直播间" to "直播間",
+        "刷屏" to "洗版",
+        "高清" to "高畫質",
+        "服务器" to "伺服器",
+        "账号" to "帳號",
+        "链接" to "連結"
+    )
+
+    private val cache = object : LinkedHashMap<String, String>(150, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?): Boolean {
-            return size > 120
+            return size > 150
         }
     }
 
@@ -32,6 +60,27 @@ class OfflineTranslator(
             "ko" -> TranslateLanguage.KOREAN
             else -> TranslateLanguage.fromLanguageTag(code)
         }
+    }
+
+    private fun toTraditionalChinese(text: String): String {
+        var result = text
+        for ((sc, tc) in twTermReplacements) {
+            if (result.contains(sc)) {
+                result = result.replace(sc, tc)
+            }
+        }
+        return try {
+            s2tTransliterator?.transliterate(result) ?: result
+        } catch (_: Exception) {
+            result
+        }
+    }
+
+    private fun sanitizeInputText(raw: String): String {
+        return raw
+            .replace(Regex("[♡♥🔁💬📊⋮•▶■□◆◇★☆]+"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
     }
 
     fun prepareDefaultModel(onReady: () -> Unit, onError: (String) -> Unit) {
@@ -104,7 +153,7 @@ class OfflineTranslator(
     }
 
     fun translateSmart(rawText: String, skipIfSameAsTarget: Boolean = true, onResult: (String?) -> Unit) {
-        val cleaned = rawText.trim()
+        val cleaned = sanitizeInputText(rawText)
         if (cleaned.length < 2) {
             onResult(null)
             return
@@ -158,7 +207,10 @@ class OfflineTranslator(
             onReady = { client ->
                 client.translate(processed)
                     .addOnSuccessListener { translated ->
-                        val finalOut = translated.trim()
+                        var finalOut = translated.trim()
+                        if (isTargetTraditionalZh && finalOut.isNotEmpty()) {
+                            finalOut = toTraditionalChinese(finalOut)
+                        }
                         if (finalOut.isNotEmpty() && finalOut != text) {
                             synchronized(cache) {
                                 cache[text] = finalOut
