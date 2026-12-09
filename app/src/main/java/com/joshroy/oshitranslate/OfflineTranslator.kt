@@ -9,8 +9,8 @@ import com.google.mlkit.nl.translate.TranslatorOptions
 import java.util.concurrent.ConcurrentHashMap
 
 class OfflineTranslator(
-    private val preferredSourceLang: String, // "auto", "ja", "en", "ko"
-    targetLangCode: String,                  // "zh", "en", "ja", "ko"
+    private val preferredSourceLang: String,
+    targetLangCode: String,
     private val glossary: Map<String, String>
 ) {
     private val targetLang: String = mapToMlKitLang(targetLangCode) ?: TranslateLanguage.CHINESE
@@ -18,7 +18,6 @@ class OfflineTranslator(
     private val translators = ConcurrentHashMap<String, Translator>()
     private val readyPairs = ConcurrentHashMap.newKeySet<String>()
 
-    // 120 筆近期譯文快取，滑動時重複出現的貼文秒出結果不重複運算
     private val cache = object : LinkedHashMap<String, String>(128, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?): Boolean {
             return size > 120
@@ -36,18 +35,43 @@ class OfflineTranslator(
     }
 
     fun prepareDefaultModel(onReady: () -> Unit, onError: (String) -> Unit) {
-        val initialSrc = if (preferredSourceLang == "auto") {
-            if (targetLang == TranslateLanguage.ENGLISH) TranslateLanguage.JAPANESE else TranslateLanguage.ENGLISH
-        } else {
-            mapToMlKitLang(preferredSourceLang) ?: TranslateLanguage.JAPANESE
+        if (preferredSourceLang != "auto") {
+            val fixedSrc = mapToMlKitLang(preferredSourceLang) ?: TranslateLanguage.JAPANESE
+            if (fixedSrc == targetLang) {
+                onReady()
+                return
+            }
+            getOrPrepareTranslator(fixedSrc, onReady = { onReady() }, onError = onError)
+            return
         }
 
-        if (initialSrc == targetLang) {
+        val candidates = listOf(TranslateLanguage.ENGLISH, TranslateLanguage.JAPANESE)
+            .filter { it != targetLang }
+
+        if (candidates.isEmpty()) {
             onReady()
             return
         }
 
-        getOrPrepareTranslator(initialSrc, onReady = { onReady() }, onError = onError)
+        var remaining = candidates.size
+        var hasReportedError = false
+        for (src in candidates) {
+            getOrPrepareTranslator(
+                srcLang = src,
+                onReady = {
+                    remaining--
+                    if (remaining <= 0 && !hasReportedError) {
+                        onReady()
+                    }
+                },
+                onError = { err ->
+                    if (!hasReportedError) {
+                        hasReportedError = true
+                        onError(err)
+                    }
+                }
+            )
+        }
     }
 
     private fun getOrPrepareTranslator(
@@ -103,7 +127,6 @@ class OfflineTranslator(
             return
         }
 
-        // 自動語言偵測模式：離線判斷貼文語言
         langIdentifier.identifyLanguage(cleaned)
             .addOnSuccessListener { detectedTag ->
                 val detectedLang = if (detectedTag == "und") null else mapToMlKitLang(detectedTag)
@@ -111,7 +134,6 @@ class OfflineTranslator(
                     onResult(null)
                     return@addOnSuccessListener
                 }
-                // 若貼文本身已經是設定的目標語言（例如滑到中文貼文），直接略過不洗版
                 if (skipIfSameAsTarget && detectedLang == targetLang) {
                     onResult(null)
                     return@addOnSuccessListener
