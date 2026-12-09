@@ -16,7 +16,6 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 
 class MainActivity : AppCompatActivity() {
@@ -25,15 +24,27 @@ class MainActivity : AppCompatActivity() {
     private lateinit var rgMode: RadioGroup
     private lateinit var rgLanguage: RadioGroup
     private lateinit var rgTargetLang: RadioGroup
+    private lateinit var rgDisplayPref: RadioGroup
+    private lateinit var rgFontSize: RadioGroup
     private lateinit var etGlossary: EditText
+
+    private val audioPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            requestScreenCapture()
+        } else {
+            Toast.makeText(this, "需要允許系統音訊擷取權限才能內錄直播聲音", Toast.LENGTH_LONG).show()
+        }
+    }
 
     private val screenCaptureLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
         if (result.resultCode == Activity.RESULT_OK && result.data != null) {
             val startMode = when (rgMode.checkedRadioButtonId) {
-                R.id.rbModeStream -> LiveTranslateService.MODE_STREAM
-                else -> LiveTranslateService.MODE_FEED
+                R.id.rbModeFeed -> LiveTranslateService.MODE_FEED
+                else -> LiveTranslateService.MODE_STREAM
             }
             val sourceLang = when (rgLanguage.checkedRadioButtonId) {
                 R.id.rbJapanese -> "ja"
@@ -47,6 +58,12 @@ class MainActivity : AppCompatActivity() {
                 R.id.rbTargetKo -> "ko"
                 else -> "zh"
             }
+            val showOriginal = rgDisplayPref.checkedRadioButtonId == R.id.rbShowOrigYes
+            val fontSizeIndex = when (rgFontSize.checkedRadioButtonId) {
+                R.id.rbFontSmall -> 0
+                R.id.rbFontLarge -> 2
+                else -> 1
+            }
 
             val serviceIntent = Intent(this, LiveTranslateService::class.java).apply {
                 putExtra("RESULT_CODE", result.resultCode)
@@ -54,12 +71,14 @@ class MainActivity : AppCompatActivity() {
                 putExtra("START_MODE", startMode)
                 putExtra("SOURCE_LANG", sourceLang)
                 putExtra("TARGET_LANG", targetLang)
+                putExtra("SHOW_ORIGINAL", showOriginal)
+                putExtra("FONT_SIZE_INDEX", fontSizeIndex)
                 putExtra("GLOSSARY", etGlossary.text.toString())
             }
             ContextCompat.startForegroundService(this, serviceIntent)
-            tvStatus.text = "● 狀態：懸浮翻譯已啟動！請切換至 X / Instagram / YouTube 開始使用"
+            tvStatus.text = "● 運行中：已啟用耳機純內錄與繁體中文懸浮翻譯"
         } else {
-            Toast.makeText(this, "需要允許螢幕擷取才能進行畫面即時翻譯", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "請在彈窗中選擇「整個螢幕」並點選立即開始", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -71,39 +90,39 @@ class MainActivity : AppCompatActivity() {
         rgMode = findViewById(R.id.rgMode)
         rgLanguage = findViewById(R.id.rgLanguage)
         rgTargetLang = findViewById(R.id.rgTargetLang)
+        rgDisplayPref = findViewById(R.id.rgDisplayPref)
+        rgFontSize = findViewById(R.id.rgFontSize)
         etGlossary = findViewById(R.id.etGlossary)
 
-        findViewById<Button>(R.id.btnOverlayPerm).setOnClickListener {
+        findViewById<Button>(R.id.btnStart).setOnClickListener {
             if (!Settings.canDrawOverlays(this)) {
+                Toast.makeText(this, "請先開啟「顯示在其他應用程式上層」開關後返回", Toast.LENGTH_LONG).show()
                 val intent = Intent(
                     Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                     Uri.parse("package:$packageName")
                 )
                 startActivity(intent)
-            } else {
-                Toast.makeText(this, "懸浮視窗權限已開啟", Toast.LENGTH_SHORT).show()
-            }
-        }
-
-        findViewById<Button>(R.id.btnStart).setOnClickListener {
-            if (!Settings.canDrawOverlays(this)) {
-                Toast.makeText(this, "請先點擊「步驟 A」開啟懸浮視窗權限", Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
+
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
                 != PackageManager.PERMISSION_GRANTED
             ) {
-                ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.RECORD_AUDIO), 101)
+                audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                 return@setOnClickListener
             }
 
-            val projectionManager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-            screenCaptureLauncher.launch(projectionManager.createScreenCaptureIntent())
+            requestScreenCapture()
         }
 
         findViewById<Button>(R.id.btnStop).setOnClickListener {
             stopService(Intent(this, LiveTranslateService::class.java))
-            tvStatus.text = "● 狀態：已停止翻譯服務"
+            tvStatus.text = "● 已停止：點擊上方綠色按鈕可隨時重新啟動"
         }
+    }
+
+    private fun requestScreenCapture() {
+        val projectionManager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+        screenCaptureLauncher.launch(projectionManager.createScreenCaptureIntent())
     }
 }
