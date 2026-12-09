@@ -53,8 +53,8 @@ import kotlin.math.sqrt
 class LiveTranslateService : Service() {
 
     companion object {
-        const val MODE_FEED = "feed"       // 社群邊划邊翻模式
-        const val MODE_STREAM = "stream"   // 直播語音+留言雙軌模式
+        const val MODE_FEED = "feed"
+        const val MODE_STREAM = "stream"
     }
 
     private var mediaProjection: MediaProjection? = null
@@ -80,6 +80,13 @@ class LiveTranslateService : Service() {
     private val recentFeedItems = ArrayDeque<String>()
     private val seenStreamLines = ArrayDeque<String>()
 
+    private val projectionCallback = object : MediaProjection.Callback() {
+        override fun onStop() {
+            isRunning = false
+            updateStatusTitle("● 螢幕擷取已由系統停止")
+        }
+    }
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -100,9 +107,12 @@ class LiveTranslateService : Service() {
         startForegroundNotification()
         setupOverlayWindow()
         refreshModeUI()
+        updateStatusTitle("● 正在準備離線字典 (首次約10秒)...")
 
         val projectionManager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
         mediaProjection = projectionManager.getMediaProjection(resultCode, data)
+        // Android 14/15 強制要求：建立 VirtualDisplay 或擷取音訊前必須先註冊 Callback
+        mediaProjection?.registerCallback(projectionCallback, mainHandler)
 
         translator = OfflineTranslator(sourceLang, targetLang, glossaryMap)
         translator?.prepareDefaultModel(
@@ -115,7 +125,8 @@ class LiveTranslateService : Service() {
                 startContinuousScreenOcr(sourceLang)
             },
             onError = { err ->
-                updatePrimaryText("[錯誤] 離線語言包下載失敗: $err")
+                updateStatusTitle("● 離線字典準備失敗")
+                updatePrimaryText("[錯誤] 請確認網路連線以完成首次字典下載: $err")
             }
         )
 
@@ -287,7 +298,6 @@ class LiveTranslateService : Service() {
                 var chunkStartMs = System.currentTimeMillis()
 
                 while (isRunning) {
-                    // 社群滑動模式下暫停語音轉錄以節省電量與算力
                     if (currentMode != MODE_STREAM) {
                         speechBuffer.clear()
                         isSpeaking = false
@@ -352,86 +362,85 @@ class LiveTranslateService : Service() {
     }
 
     private fun startContinuousScreenOcr(sourceLang: String) {
-        val metrics = resources.displayMetrics
-        val scale = 0.5f
-        val width = (metrics.widthPixels * scale).toInt()
-        val height = (metrics.heightPixels * scale).toInt()
-        val density = metrics.densityDpi
+        try {
+            val metrics = resources.displayMetrics
+            val scale = 0.5f
+            val width = (metrics.widthPixels * scale).toInt()
+            val height = (metrics.heightPixels * scale).toInt()
+            val density = metrics.densityDpi
 
-        imageReader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2)
-        virtualDisplay = mediaProjection?.createVirtualDisplay(
-            "OshiScrollOcrDisplay",
-            width,
-            height,
-            density,
-            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
-            imageReader?.surface,
-            null,
-            null
-        )
+            imageReader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2)
+            virtualDisplay = mediaProjection?.createVirtualDisplay(
+                "OshiScrollOcrDisplay",
+                width,
+                height,
+                density,
+                DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+                imageReader?.surface,
+                null,
+                mainHandler
+            )
 
-        val jaLatinRecognizer = TextRecognition.getClient(JapaneseTextRecognizerOptions.Builder().build())
-        val koRecognizer = TextRecognition.getClient(KoreanTextRecognizerOptions.Builder().build())
+            val jaLatinRecognizer = TextRecognition.getClient(JapaneseTextRecognizerOptions.Builder().build())
+            val koRecognizer = TextRecognition.getClient(KoreanTextRecognizerOptions.Builder().build())
 
-        thread(name = "ScrollOcrThread") {
-            while (isRunning) {
-                // 社群滑動模式每 400ms 高頻偵測一次；直播留言模式每 1400ms 偵測一次
-                val sleepMs = if (currentMode == MODE_FEED) 400L else 1400L
-                Thread.sleep(sleepMs)
+            thread(name = "ScrollOcrThread") {
+                while (isRunning) {
+                    val sleepMs = if (currentMode == MODE_FEED) 400L else 1400L
+                    Thread.sleep(sleepMs)
 
-                if (isCollapsed || isOcrBusy.get()) continue
+                    if (isCollapsed || isOcrBusy.get()) continue
 
-                val image = imageReader?.acquireLatestImage() ?: continue
-                try {
-                    val plane = image.planes[0]
-                    val buffer = plane.buffer
-                    val pixelStride = plane.pixelStride
-                    val rowStride = plane.rowStride
-                    val rowPadding = rowStride - pixelStride * width
+                    val image = imageReader?.acquireLatestImage() ?: continue
+                    try {
+                        val plane = image.planes[0]
+                        val buffer = plane.buffer
+                        val pixelStride = plane.pixelStride
+                        val rowStride = plane.rowStride
+                        val rowPadding = rowStride - pixelStride * width
 
-                    val rawBitmap = Bitmap.createBitmap(
-                        width + rowPadding / pixelStride,
-                        height,
-                        Bitmap.Config.ARGB_8888
-                    )
-                    rawBitmap.copyPixelsFromBuffer(buffer)
+                        val rawBitmap = Bitmap.createBitmap(
+                            width + rowPadding / pixelStride,
+                            height,
+                            Bitmap.Config.ARGB_8888
+                        )
+                        rawBitmap.copyPixelsFromBuffer(buffer)
 
-                    val screenBitmap = Bitmap.createBitmap(rawBitmap, 0, 0, width, height)
-                    rawBitmap.recycle()
+                        val screenBitmap = Bitmap.createBitmap(rawBitmap, 0, 0, width, height)
+                        rawBitmap.recycle()
 
-                    // 關鍵機制：把懸浮翻譯框自身在螢幕上的座標塗黑遮罩，徹底杜絕重複辨識自己！
-                    maskOverlayArea(screenBitmap, scale)
+                        maskOverlayArea(screenBitmap, scale)
 
-                    // 畫面變動偵測：手指沒滑動、畫面沒變化時直接跳過，不耗電也不洗版
-                    if (!hasFrameChanged(screenBitmap)) {
-                        screenBitmap.recycle()
-                        continue
+                        if (!hasFrameChanged(screenBitmap)) {
+                            screenBitmap.recycle()
+                            continue
+                        }
+
+                        val targetBitmap = if (currentMode == MODE_STREAM) {
+                            val cropTop = height / 2
+                            val chatBmp = Bitmap.createBitmap(screenBitmap, 0, cropTop, width, height - cropTop)
+                            screenBitmap.recycle()
+                            chatBmp
+                        } else {
+                            val topMargin = (height * 0.05f).toInt()
+                            val feedBmp = Bitmap.createBitmap(screenBitmap, 0, topMargin, width, height - topMargin)
+                            screenBitmap.recycle()
+                            feedBmp
+                        }
+
+                        isOcrBusy.set(true)
+                        processBitmapOcr(targetBitmap, sourceLang, jaLatinRecognizer, koRecognizer)
+                    } catch (_: Exception) {
+                        isOcrBusy.set(false)
+                    } finally {
+                        image.close()
                     }
-
-                    val targetBitmap = if (currentMode == MODE_STREAM) {
-                        // 直播模式只截取下半部留言區
-                        val cropTop = height / 2
-                        val chatBmp = Bitmap.createBitmap(screenBitmap, 0, cropTop, width, height - cropTop)
-                        screenBitmap.recycle()
-                        chatBmp
-                    } else {
-                        // 社群邊划邊翻模式：去掉頂部狀態列(約 5%)，掃描整個可滑動動態區
-                        val topMargin = (height * 0.05f).toInt()
-                        val feedBmp = Bitmap.createBitmap(screenBitmap, 0, topMargin, width, height - topMargin)
-                        screenBitmap.recycle()
-                        feedBmp
-                    }
-
-                    isOcrBusy.set(true)
-                    processBitmapOcr(targetBitmap, sourceLang, jaLatinRecognizer, koRecognizer)
-                } catch (_: Exception) {
-                    isOcrBusy.set(false)
-                } finally {
-                    image.close()
                 }
+                jaLatinRecognizer.close()
+                koRecognizer.close()
             }
-            jaLatinRecognizer.close()
-            koRecognizer.close()
+        } catch (e: Exception) {
+            updatePrimaryText("[畫面擷取錯誤] ${e.message}")
         }
     }
 
@@ -475,7 +484,7 @@ class LiveTranslateService : Service() {
             diffSum += abs(luma[i] - prev[i])
         }
         val avgDiff = diffSum.toFloat() / luma.size
-        return if (avgDiff >= 3.2f) {
+        return if (avgDiff >= 1.8f) {
             prevThumb = luma
             true
         } else {
@@ -500,7 +509,6 @@ class LiveTranslateService : Service() {
                 } else if (sourceLang == "auto") {
                     val resJa = Tasks.await(jaLatinRecognizer.process(inputImage))
                     resJa.textBlocks.forEach { extractedBlocks.add(it.text) }
-                    // 若畫面包含韓文字元，自動補跑韓文辨識
                     if (resJa.text.any { it in '\uAC00'..'\uD7AF' }) {
                         val resKo = Tasks.await(koRecognizer.process(inputImage))
                         resKo.textBlocks.forEach { extractedBlocks.add(it.text) }
@@ -525,7 +533,6 @@ class LiveTranslateService : Service() {
 
     private fun isNoiseText(text: String): Boolean {
         if (text.length < 3) return true
-        // 過濾純數字、時間標記（如 2h, 15m, 12:30）、@帳號ID、網址
         if (text.matches(Regex("^[0-9.,KkMmWw萬億:：/\\-\\s]+$"))) return true
         if (text.matches(Regex("^[0-9]+[smhd分時天]$"))) return true
         if (text.startsWith("@") && !text.contains(" ")) return true
@@ -537,7 +544,7 @@ class LiveTranslateService : Service() {
         val candidateParagraphs = rawBlocks
             .map { it.replace("\n", " ").replace(Regex("\\s+"), " ").trim() }
             .filter { !isNoiseText(it) }
-            .take(5) // 單幀最多處理 5 個主要段落，兼顧速度與閱讀焦點
+            .take(5)
 
         for (paragraph in candidateParagraphs) {
             if (currentMode != MODE_FEED) break
@@ -547,7 +554,6 @@ class LiveTranslateService : Service() {
                     val cardEntry = "▸ $translated\n   ($previewOrig)"
 
                     synchronized(recentFeedItems) {
-                        // 避免重複加入完全相同的譯文
                         if (recentFeedItems.none { it.startsWith("▸ $translated") }) {
                             if (recentFeedItems.size >= 3) recentFeedItems.removeFirst()
                             recentFeedItems.addLast(cardEntry)
@@ -609,6 +615,7 @@ class LiveTranslateService : Service() {
         audioRecord?.release()
         virtualDisplay?.release()
         imageReader?.close()
+        mediaProjection?.unregisterCallback(projectionCallback)
         mediaProjection?.stop()
         recognizer?.release()
         translator?.close()
