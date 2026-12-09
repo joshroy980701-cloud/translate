@@ -10,94 +10,108 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:paddingHorizontal="20dp"
-        android:paddingTop="24dp"
+        android:paddingHorizontal="18dp"
+        android:paddingTop="22dp"
         android:paddingBottom="36dp">
 
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:background="@drawable/bg_pill_selector"
-            android:paddingHorizontal="12dp"
-            android:paddingVertical="5dp"
-            android:text="OFFLINE AI • ZERO QUOTA"
-            android:textColor="#34D399"
-            android:textSize="11sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
-            android:letterSpacing="0.02"
-            android:text="OshiLive 離線翻譯"
-            android:textColor="#F8FAFC"
-            android:textSize="26sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:text="社群滑動邊划邊翻 • 直播語音與留言雙軌轉譯"
-            android:textColor="#94A3B8"
-            android:textSize="13sp" />
-
-        <!-- 卡片 1：啟動模式選擇 -->
+        <!-- 頂部品牌標題 -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="20dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="OshiLive 離線翻譯"
+                    android:textColor="#F8FAFC"
+                    android:textSize="24sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:text="耳機純內錄收音 • 繁體中文輸出 • 零額度上限"
+                    android:textColor="#94A3B8"
+                    android:textSize="12sp" />
+            </LinearLayout>
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="@drawable/bg_pill_selector"
+                android:paddingHorizontal="10dp"
+                android:paddingVertical="5dp"
+                android:text="繁中版"
+                android:textColor="#34D399"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <!-- 置頂快速控制卡：單手一鍵啟動 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
             android:background="@drawable/bg_card_surface"
             android:orientation="vertical"
             android:padding="16dp">
 
             <TextView
-                android:layout_width="wrap_content"
+                android:id="@+id/tvModelStatus"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="預設運作模式（懸浮框上也可隨時切換）"
-                android:textColor="#F1F5F9"
-                android:textSize="14sp"
-                android:textStyle="bold" />
+                android:background="#0D1017"
+                android:paddingHorizontal="12dp"
+                android:paddingVertical="9dp"
+                android:text="● 就緒：戴耳機看直播時將直接擷取系統內音（不開麥克風）"
+                android:textColor="#34D399"
+                android:textSize="12sp" />
 
-            <RadioGroup
-                android:id="@+id/rgMode"
+            <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="12dp"
                 android:orientation="horizontal">
 
-                <RadioButton
-                    android:id="@+id/rbModeFeed"
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnStart"
                     android:layout_width="0dp"
-                    android:layout_height="44dp"
-                    android:layout_weight="1"
-                    android:background="@drawable/bg_pill_selector"
-                    android:button="@null"
-                    android:checked="true"
-                    android:gravity="center"
-                    android:text="📱 社群邊划邊翻"
-                    android:textColor="#F8FAFC"
-                    android:textSize="13sp"
-                    android:textStyle="bold" />
+                    android:layout_height="52dp"
+                    android:layout_weight="2"
+                    android:text="▶ 啟動懸浮翻譯"
+                    android:textColor="#042F2E"
+                    android:textSize="15sp"
+                    android:textStyle="bold"
+                    app:backgroundTint="#34D399"
+                    app:cornerRadius="14dp" />
 
-                <RadioButton
-                    android:id="@+id/rbModeStream"
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnStop"
                     android:layout_width="0dp"
-                    android:layout_height="44dp"
+                    android:layout_height="52dp"
                     android:layout_marginStart="10dp"
                     android:layout_weight="1"
-                    android:background="@drawable/bg_pill_selector"
-                    android:button="@null"
-                    android:gravity="center"
-                    android:text="🎙️ 直播語音+留言"
-                    android:textColor="#F8FAFC"
-                    android:textSize="13sp"
-                    android:textStyle="bold" />
-            </RadioGroup>
+                    android:text="停止"
+                    android:textColor="#FCA5A5"
+                    android:textSize="14sp"
+                    android:textStyle="bold"
+                    app:backgroundTint="#2A1215"
+                    app:cornerRadius="14dp"
+                    app:strokeColor="#7F1D1D"
+                    app:strokeWidth="1dp" />
+            </LinearLayout>
         </LinearLayout>
 
-        <!-- 卡片 2：來源語言與目標語言設定 -->
+        <!-- 卡片 1：運作模式 -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -109,7 +123,61 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="來源語言（滑社群建議選自動偵測）"
+                android:text="運作模式（懸浮框上可隨時一鍵切換）"
+                android:textColor="#F1F5F9"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+
+            <RadioGroup
+                android:id="@+id/rgMode"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:orientation="horizontal">
+
+                <RadioButton
+                    android:id="@+id/rbModeStream"
+                    android:layout_width="0dp"
+                    android:layout_height="44dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_pill_selector"
+                    android:button="@null"
+                    android:checked="true"
+                    android:gravity="center"
+                    android:text="🎙️ 直播內錄字幕"
+                    android:textColor="#F8FAFC"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+
+                <RadioButton
+                    android:id="@+id/rbModeFeed"
+                    android:layout_width="0dp"
+                    android:layout_height="44dp"
+                    android:layout_marginStart="10dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_pill_selector"
+                    android:button="@null"
+                    android:gravity="center"
+                    android:text="📱 社群邊划邊翻"
+                    android:textColor="#F8FAFC"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+            </RadioGroup>
+        </LinearLayout>
+
+        <!-- 卡片 2：語言設定 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:background="@drawable/bg_card_surface"
+            android:orientation="vertical"
+            android:padding="16dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="來源語言"
                 android:textColor="#F1F5F9"
                 android:textSize="14sp"
                 android:textStyle="bold" />
@@ -118,7 +186,7 @@
                 android:id="@+id/rgLanguage"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
+                android:layout_marginTop="8dp"
                 android:orientation="horizontal">
 
                 <RadioButton
@@ -181,8 +249,8 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="16dp"
-                android:text="翻譯成設定語言（目標語言）"
+                android:layout_marginTop="14dp"
+                android:text="翻譯目標語言"
                 android:textColor="#F1F5F9"
                 android:textSize="14sp"
                 android:textStyle="bold" />
@@ -191,19 +259,19 @@
                 android:id="@+id/rgTargetLang"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
+                android:layout_marginTop="8dp"
                 android:orientation="horizontal">
 
                 <RadioButton
                     android:id="@+id/rbTargetZh"
                     android:layout_width="0dp"
                     android:layout_height="40dp"
-                    android:layout_weight="1.15"
+                    android:layout_weight="1.25"
                     android:background="@drawable/bg_pill_selector"
                     android:button="@null"
                     android:checked="true"
                     android:gravity="center"
-                    android:text="繁體中文"
+                    android:text="🇹🇼 繁體中文"
                     android:textColor="#F8FAFC"
                     android:textSize="12sp"
                     android:textStyle="bold" />
@@ -217,7 +285,7 @@
                     android:background="@drawable/bg_pill_selector"
                     android:button="@null"
                     android:gravity="center"
-                    android:text="英文 EN"
+                    android:text="英文"
                     android:textColor="#F8FAFC"
                     android:textSize="12sp"
                     android:textStyle="bold" />
@@ -231,7 +299,7 @@
                     android:background="@drawable/bg_pill_selector"
                     android:button="@null"
                     android:gravity="center"
-                    android:text="日文 JA"
+                    android:text="日文"
                     android:textColor="#F8FAFC"
                     android:textSize="12sp"
                     android:textStyle="bold" />
@@ -245,14 +313,121 @@
                     android:background="@drawable/bg_pill_selector"
                     android:button="@null"
                     android:gravity="center"
-                    android:text="韓文 KO"
+                    android:text="韓文"
                     android:textColor="#F8FAFC"
                     android:textSize="12sp"
                     android:textStyle="bold" />
             </RadioGroup>
         </LinearLayout>
 
-        <!-- 卡片 3：推活詞彙庫 -->
+        <!-- 卡片 3：懸浮字幕排版偏好 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:background="@drawable/bg_card_surface"
+            android:orientation="vertical"
+            android:padding="16dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="懸浮字幕排版偏好"
+                android:textColor="#F1F5F9"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:orientation="horizontal">
+
+                <RadioGroup
+                    android:id="@+id/rgDisplayPref"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1.15"
+                    android:orientation="horizontal">
+
+                    <RadioButton
+                        android:id="@+id/rbShowOrigYes"
+                        android:layout_width="0dp"
+                        android:layout_height="38dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_pill_selector"
+                        android:button="@null"
+                        android:checked="true"
+                        android:gravity="center"
+                        android:text="顯示原文"
+                        android:textColor="#F8FAFC"
+                        android:textSize="12sp" />
+
+                    <RadioButton
+                        android:id="@+id/rbShowOrigNo"
+                        android:layout_width="0dp"
+                        android:layout_height="38dp"
+                        android:layout_marginStart="6dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_pill_selector"
+                        android:button="@null"
+                        android:gravity="center"
+                        android:text="僅看譯文"
+                        android:textColor="#F8FAFC"
+                        android:textSize="12sp" />
+                </RadioGroup>
+
+                <RadioGroup
+                    android:id="@+id/rgFontSize"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="10dp"
+                    android:layout_weight="1"
+                    android:orientation="horizontal">
+
+                    <RadioButton
+                        android:id="@+id/rbFontSmall"
+                        android:layout_width="0dp"
+                        android:layout_height="38dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_pill_selector"
+                        android:button="@null"
+                        android:gravity="center"
+                        android:text="小"
+                        android:textColor="#F8FAFC"
+                        android:textSize="12sp" />
+
+                    <RadioButton
+                        android:id="@+id/rbFontMedium"
+                        android:layout_width="0dp"
+                        android:layout_height="38dp"
+                        android:layout_marginStart="4dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_pill_selector"
+                        android:button="@null"
+                        android:checked="true"
+                        android:gravity="center"
+                        android:text="中"
+                        android:textColor="#F8FAFC"
+                        android:textSize="12sp" />
+
+                    <RadioButton
+                        android:id="@+id/rbFontLarge"
+                        android:layout_width="0dp"
+                        android:layout_height="38dp"
+                        android:layout_marginStart="4dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_pill_selector"
+                        android:button="@null"
+                        android:gravity="center"
+                        android:text="大"
+                        android:textColor="#F8FAFC"
+                        android:textSize="12sp" />
+                </RadioGroup>
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- 卡片 4：專屬詞彙替換 -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -271,7 +446,7 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="專屬詞彙自動替換"
+                    android:text="專屬詞彙替換"
                     android:textColor="#F1F5F9"
                     android:textSize="14sp"
                     android:textStyle="bold" />
@@ -287,73 +462,15 @@
             <EditText
                 android:id="@+id/etGlossary"
                 android:layout_width="match_parent"
-                android:layout_height="96dp"
-                android:layout_marginTop="10dp"
+                android:layout_height="84dp"
+                android:layout_marginTop="8dp"
                 android:background="@drawable/bg_pill_selector"
                 android:gravity="top|start"
-                android:lineSpacingExtra="4dp"
+                android:lineSpacingExtra="3dp"
                 android:padding="12dp"
                 android:text="推し=我推&#10;スパチャ=SC超級留言&#10;てぇてぇ=尊死"
                 android:textColor="#E2E8F0"
                 android:textSize="13sp" />
-        </LinearLayout>
-
-        <!-- 卡片 4：引擎狀態與啟動控制 -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="14dp"
-            android:background="@drawable/bg_card_surface"
-            android:orientation="vertical"
-            android:padding="16dp">
-
-            <TextView
-                android:id="@+id/tvModelStatus"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:background="#0D1017"
-                android:padding="12dp"
-                android:text="● 狀態：準備就緒（新語言首次翻譯時將自動下載約 30MB 離線字典）"
-                android:textColor="#FBBF24"
-                android:textSize="12sp" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnOverlayPerm"
-                android:layout_width="match_parent"
-                android:layout_height="48dp"
-                android:layout_marginTop="14dp"
-                android:text="步驟 A：開啟懸浮視窗權限"
-                android:textColor="#E2E8F0"
-                android:textSize="14sp"
-                app:backgroundTint="#1E293B"
-                app:cornerRadius="14dp"
-                app:strokeColor="#334155"
-                app:strokeWidth="1dp" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnStart"
-                android:layout_width="match_parent"
-                android:layout_height="52dp"
-                android:layout_marginTop="10dp"
-                android:text="步驟 B：啟動即時懸浮翻譯"
-                android:textColor="#042F2E"
-                android:textSize="15sp"
-                android:textStyle="bold"
-                app:backgroundTint="#34D399"
-                app:cornerRadius="14dp" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnStop"
-                android:layout_width="match_parent"
-                android:layout_height="44dp"
-                android:layout_marginTop="10dp"
-                android:text="停止翻譯服務"
-                android:textColor="#FCA5A5"
-                android:textSize="13sp"
-                app:backgroundTint="#2A1215"
-                app:cornerRadius="14dp"
-                app:strokeColor="#7F1D1D"
-                app:strokeWidth="1dp" />
         </LinearLayout>
 
     </LinearLayout>
