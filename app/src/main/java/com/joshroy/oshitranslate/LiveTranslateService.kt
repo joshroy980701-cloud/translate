@@ -28,6 +28,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.Process
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.LayoutInflater
@@ -49,6 +50,7 @@ import com.k2fsa.sherpa.onnx.OfflineSenseVoiceModelConfig
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 import kotlin.math.abs
+import kotlin.math.max
 import kotlin.math.sqrt
 
 class LiveTranslateService : Service() {
@@ -78,7 +80,7 @@ class LiveTranslateService : Service() {
     private var isMinimized = false
     @Volatile
     private var showOriginal = true
-    private var fontSizeIndex = 1 // 0=小(14sp), 1=中(16sp), 2=大(19sp)
+    private var fontSizeIndex = 1
 
     private val isOcrBusy = AtomicBoolean(false)
     private var prevThumb: IntArray? = null
@@ -87,7 +89,7 @@ class LiveTranslateService : Service() {
     private val projectionCallback = object : MediaProjection.Callback() {
         override fun onStop() {
             isRunning = false
-            updateStatusBadge("● 已停止")
+            updateStatusBadge("● 擷取已中斷")
         }
     }
 
@@ -102,6 +104,8 @@ class LiveTranslateService : Service() {
             intent.getParcelableExtra("DATA")
         } ?: return START_NOT_STICKY
 
+        cleanupResources()
+
         val sourceLang = intent.getStringExtra("SOURCE_LANG") ?: "auto"
         val targetLang = intent.getStringExtra("TARGET_LANG") ?: "zh"
         currentMode = intent.getStringExtra("START_MODE") ?: MODE_STREAM
@@ -113,6 +117,7 @@ class LiveTranslateService : Service() {
         startForegroundNotification()
         setupOverlayWindow()
         refreshModeUI()
+        updateStatusBadge("⏳ 載入離線字典...")
 
         val projectionManager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
         mediaProjection = projectionManager.getMediaProjection(resultCode, data)
@@ -127,8 +132,8 @@ class LiveTranslateService : Service() {
                 startContinuousScreenOcr(sourceLang)
             },
             onError = { err ->
-                updateStatusBadge("⚠️ 字典錯誤")
-                updateTranslatedText("離線字典下載失敗，請確認網路連線：$err", "")
+                updateStatusBadge("⚠️ 字典失敗")
+                updateTranslatedText("離線字典下載失敗，請開啟網路連線後重試：$err", "")
             }
         )
 
@@ -325,12 +330,10 @@ class LiveTranslateService : Service() {
     }
 
     private fun cleanSenseVoiceOutput(raw: String): String {
-        // 過濾非語音標籤（純音樂、掌聲、笑聲）
         if (raw.contains("<|Music|>") || raw.contains("<|Applause|>") || raw.contains("<|Laughter|>")) {
             val withoutTags = raw.replace(Regex("<\\|[^|]+\\|>"), "").trim()
             if (withoutTags.length < 2) return ""
         }
-        // 移除所有 SenseVoice 內部控制標籤，例如 <|ja|><|NEUTRAL|><|Speech|><|withitn|>
         return raw.replace(Regex("<\\|[^|]+\\|>"), "")
             .replace(Regex("\\s+"), " ")
             .trim()
@@ -353,12 +356,11 @@ class LiveTranslateService : Service() {
                 recognizer = OfflineRecognizer(assetManager = assets, config = config)
 
                 val projection = mediaProjection ?: return@thread
-                // 擷取系統內部媒體與遊戲音軌（不透過麥克風，支援耳機收聽）
                 val captureConfig = AudioPlaybackCaptureConfiguration.Builder(projection)
                     .addMatchingUsage(AudioAttributes.USAGE_MEDIA)
                     .addMatchingUsage(AudioAttributes.USAGE_GAME)
                     .addMatchingUsage(AudioAttributes.USAGE_UNKNOWN)
-                    .excludeUid(android.os.Process.myUid())
+                    .excludeUid(Process.myUid())
                     .build()
 
                 val sampleRate = 16000
@@ -382,8 +384,8 @@ class LiveTranslateService : Service() {
 
                 audioRecord?.startRecording()
 
-                val readChunk = ShortArray(1600) // 0.1 秒
-                val preRollBuffer = ArrayDeque<FloatArray>() // 保留前 0.2 秒避免句首被切掉
+                val readChunk = ShortArray(1600)
+                val preRollBuffer = ArrayDeque<FloatArray>()
                 val speechBuffer = mutableListOf<Float>()
                 var isSpeaking = false
                 var lastVoiceMs = System.currentTimeMillis()
@@ -411,7 +413,8 @@ class LiveTranslateService : Service() {
                     val rms = sqrt(sumSq / readCount)
                     val now = System.currentTimeMillis()
 
-                    if (rms > 0.010) {
+                    // 降低觸發門檻至 0.0015，確保戴耳機調低媒體音量時仍能穩定捕捉內音
+                    if (rms > 0.0015) {
                         if (!isSpeaking) {
                             isSpeaking = true
                             chunkStartMs = now
@@ -429,12 +432,24 @@ class LiveTranslateService : Service() {
                         preRollBuffer.addLast(floatChunk)
                     }
 
-                    if (isSpeaking && (now - lastVoiceMs >= 800 || now - chunkStartMs >= 5200)) {
+                    if (isSpeaking && (now - lastVoiceMs >= 750 || now - chunkStartMs >= 4800)) {
                         val samples = speechBuffer.toFloatArray()
                         speechBuffer.clear()
                         isSpeaking = false
 
-                        if (samples.size > sampleRate * 0.45) {
+                        if (samples.size > sampleRate * 0.4) {
+                            // 自動音量增益補償，解決耳機低音量造成辨識率低的問題
+                            var peak = 0.001f
+                            for (s in samples) {
+                                peak = max(peak, abs(s))
+                            }
+                            val gain = (0.35f / peak).coerceIn(1.0f, 15.0f)
+                            if (gain > 1.05f) {
+                                for (i in samples.indices) {
+                                    samples[i] = (samples[i] * gain).coerceIn(-1.0f, 1.0f)
+                                }
+                            }
+
                             val stream = recognizer?.createStream()
                             if (stream != null) {
                                 stream.acceptWaveform(samples, sampleRate)
@@ -454,10 +469,8 @@ class LiveTranslateService : Service() {
                         }
                     }
                 }
-            } catch (e: Exception) {
-                if (currentMode == MODE_STREAM) {
-                    updateTranslatedText("內錄音訊啟動失敗：${e.message}", "")
-                }
+            } catch (t: Throwable) {
+                updateTranslatedText("語音引擎啟動異常：${t.javaClass.simpleName} - ${t.message}", "")
             }
         }
     }
@@ -532,7 +545,7 @@ class LiveTranslateService : Service() {
 
                         isOcrBusy.set(true)
                         processBitmapOcr(targetBitmap, sourceLang, jaLatinRecognizer, koRecognizer)
-                    } catch (_: Exception) {
+                    } catch (_: Throwable) {
                         isOcrBusy.set(false)
                     } finally {
                         image.close()
@@ -541,8 +554,8 @@ class LiveTranslateService : Service() {
                 jaLatinRecognizer.close()
                 koRecognizer.close()
             }
-        } catch (e: Exception) {
-            updateTranslatedText("畫面擷取錯誤：${e.message}", "")
+        } catch (t: Throwable) {
+            updateTranslatedText("畫面擷取啟動異常：${t.javaClass.simpleName} - ${t.message}", "")
         }
     }
 
@@ -586,7 +599,7 @@ class LiveTranslateService : Service() {
             diffSum += abs(luma[i] - prev[i])
         }
         val avgDiff = diffSum.toFloat() / luma.size
-        return if (avgDiff >= 2.0f) {
+        return if (avgDiff >= 1.5f) {
             prevThumb = luma
             true
         } else {
@@ -643,7 +656,7 @@ class LiveTranslateService : Service() {
                 } else {
                     handleStreamChatBlocks(extractedBlocks.toList())
                 }
-            } catch (_: Exception) {
+            } catch (_: Throwable) {
             } finally {
                 bitmap.recycle()
                 isOcrBusy.set(false)
@@ -652,18 +665,16 @@ class LiveTranslateService : Service() {
     }
 
     private fun isNoiseText(text: String): Boolean {
-        if (text.length < 4) return true
+        if (text.length < 3) return true
         if (text.matches(Regex("^[0-9.,KkMmWw萬億:：/\\-\\s]+$"))) return true
         if (text.matches(Regex("^[0-9]+[smhd分時天前]+$"))) return true
         if (text.startsWith("@") && !text.contains(" ")) return true
         if (text.startsWith("http://") || text.startsWith("https://")) return true
-        // 過濾純英文字母但過短的介面按鈕（如 Reply, Home, Search, Like）
-        if (text.all { it.code < 128 } && text.length < 10) return true
+        if (text.all { it.code < 128 } && text.length < 8) return true
         return false
     }
 
     private fun handleFeedBlocks(cleanBlocks: List<String>) {
-        // 優先挑選畫面上最主要、字數最完整的貼文段落（最多 2 段，保持版面清爽易讀）
         val mainPosts = cleanBlocks
             .filter { !isNoiseText(it) }
             .sortedByDescending { it.length }
@@ -719,17 +730,30 @@ class LiveTranslateService : Service() {
         }
     }
 
-    override fun onDestroy() {
+    private fun cleanupResources() {
         isRunning = false
-        audioRecord?.stop()
-        audioRecord?.release()
-        virtualDisplay?.release()
-        imageReader?.close()
-        mediaProjection?.unregisterCallback(projectionCallback)
-        mediaProjection?.stop()
-        recognizer?.release()
-        translator?.close()
-        overlayView?.let { windowManager.removeView(it) }
+        try { audioRecord?.stop() } catch (_: Exception) {}
+        try { audioRecord?.release() } catch (_: Exception) {}
+        audioRecord = null
+        try { virtualDisplay?.release() } catch (_: Exception) {}
+        virtualDisplay = null
+        try { imageReader?.close() } catch (_: Exception) {}
+        imageReader = null
+        try { mediaProjection?.unregisterCallback(projectionCallback) } catch (_: Exception) {}
+        try { mediaProjection?.stop() } catch (_: Exception) {}
+        mediaProjection = null
+        try { recognizer?.release() } catch (_: Exception) {}
+        recognizer = null
+        try { translator?.close() } catch (_: Exception) {}
+        translator = null
+        overlayView?.let {
+            try { windowManager.removeView(it) } catch (_: Exception) {}
+        }
+        overlayView = null
+    }
+
+    override fun onDestroy() {
+        cleanupResources()
         super.onDestroy()
     }
 }
