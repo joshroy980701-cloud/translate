@@ -62,6 +62,16 @@ class OfflineTranslator(
         }
     }
 
+    private fun detectExplicitScriptLang(text: String): String? {
+        if (text.any { it in '\u3040'..'\u309F' || it in '\u30A0'..'\u30FF' }) {
+            return TranslateLanguage.JAPANESE
+        }
+        if (text.any { it in '\uAC00'..'\uD7AF' }) {
+            return TranslateLanguage.KOREAN
+        }
+        return null
+    }
+
     private fun toTraditionalChinese(text: String): String {
         var result = text
         for ((sc, tc) in twTermReplacements) {
@@ -173,6 +183,12 @@ class OfflineTranslator(
                 return
             }
             executeTranslate(fixedSrc, cleaned, onResult)
+            return
+        }
+
+        val explicitScript = detectExplicitScriptLang(cleaned)
+        if (explicitScript != null && explicitScript != targetLang) {
+            executeTranslate(explicitScript, cleaned, onResult)
             return
         }
 
