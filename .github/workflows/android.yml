@@ -2,7 +2,7 @@ name: Build Offline Android APK
 
 on:
   push:
-    branches: [ "main", "master" ]
+    branches: [ "main" ]
   workflow_dispatch:
 
 jobs:
@@ -18,22 +18,24 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
-      - name: Download Offline SenseVoice Speech Model
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: '8.7'
+
+      - name: Bundle Web Assets and Offline Speech Model
         run: |
           mkdir -p app/src/main/assets/sense-voice
-          curl -L -o model.tar.bz2 https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17.tar.bz2
+          rm -rf app/src/main/assets/www
+          cp -r www app/src/main/assets/www
+          curl -L https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17.tar.bz2 -o model.tar.bz2
           tar -xjf model.tar.bz2
-          cp sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17/model.int8.onnx app/src/main/assets/sense-voice/
-          cp sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17/tokens.txt app/src/main/assets/sense-voice/
-          rm -rf model.tar.bz2 sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17
-
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v6
-        with:
-          gradle-version: '8.10'
+          cp sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/model.int8.onnx app/src/main/assets/sense-voice/
+          cp sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/tokens.txt app/src/main/assets/sense-voice/
+          rm -rf model.tar.bz2 sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17
 
       - name: Build Debug APK
-        run: gradle assembleDebug
+        run: gradle assembleDebug --no-daemon
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
