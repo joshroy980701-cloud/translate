@@ -4,12 +4,13 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <meta name="theme-color" content="#0b0d13" />
+  <meta http-equiv="Permissions-Policy" content="camera=(self), microphone=(self), clipboard-read=(self), clipboard-write=(self), display-capture=(self)" />
   <title>OshiLive 即時翻譯</title>
   <link rel="manifest" href="manifest.json" />
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
-  <!-- 頁面頂部常駐懸浮字幕條（開啟懸浮字幕功能時顯示） -->
+  <!-- 頁面頂部常駐懸浮字幕條 -->
   <div id="pinnedSubtitleBar" class="pinned-bar hidden">
     <div class="pinned-head">
       <span id="pinnedStatus" class="pinned-badge">● 直播懸浮字幕</span>
@@ -60,9 +61,8 @@
 
     <!-- 分頁 1：首頁 -->
     <main id="tab-home" class="tab-view active">
-      <!-- 4x3 平面漸層＋邊框化圖示功能矩陣（由下至上瀑布動畫） -->
+      <!-- 4x3 平面漸層＋邊框化圖示功能矩陣 -->
       <section class="feature-grid" id="featureGrid" aria-label="翻譯功能選單">
-        <!-- 第 1 排（最上排，row=1） -->
         <button type="button" class="tile-card grad-amber" data-row="1" data-col="1" data-tool="conv">
           <span class="icon-frame">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
@@ -105,7 +105,6 @@
           <span class="tile-label">掃一掃</span>
         </button>
 
-        <!-- 第 2 排（中排，row=2） -->
         <button type="button" class="tile-card grad-coral" data-row="2" data-col="1" data-tool="video">
           <span class="icon-frame">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
@@ -145,7 +144,6 @@
           <span class="tile-label">線上會議</span>
         </button>
 
-        <!-- 第 3 排（最下排，row=3，瀑布動畫最先從底部升起） -->
         <button type="button" class="tile-card grad-green" data-row="3" data-col="1" data-tool="phone">
           <span class="icon-frame">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
@@ -231,9 +229,36 @@
       </section>
     </main>
 
-    <!-- 分頁 4：我（翻譯模型、字幕偏好與推活詞彙庫） -->
+    <!-- 分頁 4：我（系統權限管理、翻譯模型、字幕偏好與推活詞彙庫） -->
     <main id="tab-me" class="tab-view">
       <section class="surface-card">
+        <div class="section-head">
+          <h2>裝置權限狀態與授權</h2>
+          <span id="permEnvTag" class="hint-text">檢測中...</span>
+        </div>
+        <div class="setting-row mt-12">
+          <span>📷 相機權限（掃一掃）</span>
+          <span id="statusPermCam" class="ws-badge">未授權</span>
+        </div>
+        <div class="setting-row mt-10">
+          <span>🎙️ 麥克風權限（口譯／對話）</span>
+          <span id="statusPermMic" class="ws-badge">未授權</span>
+        </div>
+        <div class="setting-row mt-10">
+          <span>📋 剪貼簿權限（一鍵貼上）</span>
+          <span id="statusPermClip" class="ws-badge">點擊觸發</span>
+        </div>
+        <div class="btn-row mt-12">
+          <button type="button" id="btnRequestAllPerms" class="grad-action-btn emerald waterfall-btn" style="--stagger:1">
+            🔐 立即向系統請求全部權限
+          </button>
+        </div>
+        <div id="permGuideHint" class="record-sub mt-8">
+          若曾點過拒絕，請點瀏覽器網址列左側「鎖頭／設定圖示」開啟相機與麥克風。
+        </div>
+      </section>
+
+      <section class="surface-card mt-12">
         <h2>翻譯模型與字幕設定</h2>
         <div class="setting-row mt-12">
           <span>翻譯引擎模式</span>
