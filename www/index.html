@@ -3,48 +3,68 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>OshiLive 網頁版即時翻譯</title>
+  <meta name="theme-color" content="#090b10" />
+  <title>OshiLive 網頁即時翻譯</title>
+  <link rel="manifest" href="manifest.json" />
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
   <div class="app-shell">
-    <!-- 頂部標題列 -->
+    <!-- 頂部品牌列 -->
     <header class="top-bar">
       <div>
         <h1>OshiLive 翻譯</h1>
-        <p class="subtitle">網頁架構版 • 低延遲串流 • 繁體中文潤飾</p>
+        <p class="subtitle">GitHub Pages 網頁版 • 免金鑰 • 繁體中文潤飾</p>
       </div>
-      <span id="envBadge" class="badge">WEB 獨立模式</span>
+      <span id="envBadge" class="badge">PAGES 網頁版</span>
     </header>
 
-    <!-- 快捷啟動控制卡 -->
-    <section class="card control-card">
-      <div id="statusBanner" class="status-banner">
-        ● 就緒：支援耳機純內錄與社群邊划邊翻
+    <!-- 即時字幕舞台卡片 -->
+    <section class="card subtitle-stage">
+      <div class="row-between">
+        <span id="statusDot" class="status-pill">● 待機中</span>
+        <div class="mini-actions">
+          <button type="button" id="btnToggleOrig" class="chip-btn active">原文:開</button>
+          <button type="button" id="btnFontSize" class="chip-btn">字:中</button>
+          <button type="button" id="btnPip" class="chip-btn">🪟 子母窗</button>
+        </div>
       </div>
+
+      <div id="liveTranslated" class="main-subtitle">
+        點擊下方「開始即時語音翻譯」或貼上外文貼文...
+      </div>
+      <div id="liveOriginal" class="sub-original"></div>
+
       <div class="action-row">
-        <button id="btnStart" class="btn btn-primary">▶ 啟動懸浮翻譯</button>
+        <button id="btnStart" class="btn btn-primary">🎙️ 開始即時語音翻譯</button>
         <button id="btnStop" class="btn btn-danger">停止</button>
       </div>
     </section>
 
-    <!-- 運作模式與語言設定 -->
+    <!-- 社群貼文秒翻卡片 -->
     <section class="card">
-      <label class="section-title">運作模式（懸浮框上亦可隨時切換）</label>
-      <div class="pill-group" id="modeGroup">
-        <button type="button" class="pill active" data-value="stream">🎙️ 直播耳機內錄</button>
-        <button type="button" class="pill" data-value="feed">📱 社群邊划邊翻</button>
+      <div class="row-between">
+        <label class="section-title">📱 社群貼文即時翻譯</label>
+        <span id="latencyTag" class="hint-tag">延遲: -- ms</span>
       </div>
+      <textarea id="feedInput" rows="3" placeholder="在此貼上 X / Threads / IG 的日文、英文或韓文貼文，輸入即自動翻譯..."></textarea>
+      <div class="action-row mt-8">
+        <button id="btnPasteTranslate" class="btn btn-blue">📋 一鍵貼上剪貼簿並翻譯</button>
+        <button id="btnClearText" class="btn btn-ghost">清空</button>
+      </div>
+    </section>
 
-      <label class="section-title mt-14">來源語言</label>
+    <!-- 語言設定卡片 -->
+    <section class="card">
+      <label class="section-title">來源語言（即時語音與貼文偵測）</label>
       <div class="pill-group" id="sourceLangGroup">
-        <button type="button" class="pill active" data-value="auto">🌐 自動</button>
-        <button type="button" class="pill" data-value="ja">🇯🇵 日文</button>
+        <button type="button" class="pill active" data-value="ja">🇯🇵 日文</button>
         <button type="button" class="pill" data-value="en">🇺🇸 英文</button>
         <button type="button" class="pill" data-value="ko">🇰🇷 韓文</button>
+        <button type="button" class="pill" data-value="auto">🌐 自動</button>
       </div>
 
-      <label class="section-title mt-14">目標語言</label>
+      <label class="section-title mt-14">翻譯目標語言</label>
       <div class="pill-group" id="targetLangGroup">
         <button type="button" class="pill active" data-value="zh">🇹🇼 繁體中文</button>
         <button type="button" class="pill" data-value="en">英文</button>
@@ -53,39 +73,10 @@
       </div>
     </section>
 
-    <!-- 字幕顯示偏好 -->
-    <section class="card">
-      <label class="section-title">懸浮膠囊排版設定</label>
-      <div class="split-row">
-        <div class="pill-group flex-1" id="origGroup">
-          <button type="button" class="pill active" data-value="true">顯示原文</button>
-          <button type="button" class="pill" data-value="false">僅看譯文</button>
-        </div>
-        <div class="pill-group flex-1" id="fontGroup">
-          <button type="button" class="pill" data-value="0">小</button>
-          <button type="button" class="pill active" data-value="1">中</button>
-          <button type="button" class="pill" data-value="2">大</button>
-        </div>
-      </div>
-    </section>
-
-    <!-- 網頁端即時翻譯測試區 -->
-    <section class="card">
-      <div class="row-between">
-        <label class="section-title">網頁端即時翻譯測試</label>
-        <span id="latencyTag" class="hint-tag">延遲: -- ms</span>
-      </div>
-      <div class="test-box">
-        <input id="testInput" type="text" placeholder="輸入日/英/韓文測試翻譯品質（例如：マジで尊すぎて無理）" />
-        <button id="btnTestTranslate" class="btn btn-secondary">測試</button>
-      </div>
-      <div id="testOutput" class="test-result">譯文將顯示於此...</div>
-    </section>
-
     <!-- 推活詞彙庫 -->
     <section class="card">
       <div class="row-between">
-        <label class="section-title">專屬詞彙替換</label>
+        <label class="section-title">✨ 專屬詞彙替換</label>
         <span class="hint-tag">格式：原文=譯文</span>
       </div>
       <textarea id="glossaryInput" rows="3">推し=我推
