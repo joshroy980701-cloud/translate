@@ -4,7 +4,7 @@ const STORAGE_PREFS = "oshi_prefs_v3";
 const defaultPrefs = {
   srcLang: "ja",
   tgtLang: "zh",
-  engineMode: "ai", // "ai" = AI語境精準模式, "fast" = 極速神經模式
+  engineMode: "ai",
   showOrig: true,
   fontSize: 1,
   glossary: "推し=我推\nスパチャ=SC超級留言\nてぇてぇ=尊死\n草=笑死"
@@ -38,7 +38,6 @@ let records = JSON.parse(localStorage.getItem(STORAGE_RECORDS) || "null") || [
   }
 ];
 
-// 擴充日韓口語、直播與網路用語自然化前處理規則
 const colloquialRules = [
   [/マジで/g, "本当に"],
   [/めっちゃ|めっさ/g, "とても"],
@@ -56,7 +55,6 @@ const colloquialRules = [
   [/ㅋㅋ+/g, "哈哈"]
 ];
 
-// 台灣繁體中文慣用語潤飾對照表
 const twLocalizationMap = [
   ["视频", "影片"],
   ["软件", "軟體"],
@@ -92,6 +90,106 @@ let activeModalRecordId = null;
 let calYear = 2026;
 let calMonth = 11;
 let selectedCalDate = formatDateStr(new Date());
+
+// ==========================================
+// 裝置權限檢查與主動向系統請求授權模組
+// ==========================================
+async function refreshPermissionBadges() {
+  const envEl = document.getElementById("permEnvTag");
+  if (envEl) {
+    envEl.textContent = typeof window.OshiBridge !== "undefined" ? "APK 原生橋接環境" : "HTTPS 網頁安全環境";
+  }
+
+  if (navigator.permissions && navigator.permissions.query) {
+    try {
+      const cam = await navigator.permissions.query({ name: "camera" });
+      setPermBadge("statusPermCam", cam.state);
+      cam.onchange = () => setPermBadge("statusPermCam", cam.state);
+    } catch (_) {}
+
+    try {
+      const mic = await navigator.permissions.query({ name: "microphone" });
+      setPermBadge("statusPermMic", mic.state);
+      mic.onchange = () => setPermBadge("statusPermMic", mic.state);
+    } catch (_) {}
+
+    try {
+      const clip = await navigator.permissions.query({ name: "clipboard-read" });
+      setPermBadge("statusPermClip", clip.state);
+      clip.onchange = () => setPermBadge("statusPermClip", clip.state);
+    } catch (_) {}
+  }
+}
+
+function setPermBadge(elId, state) {
+  const el = document.getElementById(elId);
+  if (!el) return;
+  if (state === "granted") {
+    el.textContent = "✅ 已授權";
+    el.style.borderColor = "#34d399";
+    el.style.color = "#34d399";
+  } else if (state === "denied") {
+    el.textContent = "❌ 已被封鎖";
+    el.style.borderColor = "#f87171";
+    el.style.color = "#fca5a5";
+  } else {
+    el.textContent = "⚠️ 待授權";
+    el.style.borderColor = "#fbbf24";
+    el.style.color = "#fbbf24";
+  }
+}
+
+async function requestExplicitPermissions(needCamera = true, needMic = true) {
+  // 若在 Android APK 殼內，先呼叫原生層請求 CAMERA 與 RECORD_AUDIO 系統權限
+  if (typeof window.OshiBridge !== "undefined" && window.OshiBridge.requestAllPermissions) {
+    window.OshiBridge.requestAllPermissions();
+  }
+
+  const results = { camera: false, microphone: false, error: "" };
+
+  if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+    if (needCamera) {
+      try {
+        const sCam = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+        sCam.getTracks().forEach((t) => t.stop());
+        results.camera = true;
+        setPermBadge("statusPermCam", "granted");
+      } catch (e) {
+        results.error = e.name || "CameraDenied";
+        setPermBadge("statusPermCam", "denied");
+      }
+    }
+
+    if (needMic) {
+      try {
+        const sMic = await navigator.mediaDevices.getUserMedia({ audio: true });
+        sMic.getTracks().forEach((t) => t.stop());
+        results.microphone = true;
+        setPermBadge("statusPermMic", "granted");
+      } catch (e) {
+        results.error = e.name || "MicDenied";
+        setPermBadge("statusPermMic", "denied");
+      }
+    }
+  } else {
+    results.error = "InsecureContext";
+  }
+
+  try {
+    if (navigator.clipboard && navigator.clipboard.readText) {
+      await navigator.clipboard.readText();
+      setPermBadge("statusPermClip", "granted");
+    }
+  } catch (_) {}
+
+  await refreshPermissionBadges();
+  return results;
+}
+
+window.onNativePermissionsResult = function (camGranted, micGranted) {
+  setPermBadge("statusPermCam", camGranted ? "granted" : "denied");
+  setPermBadge("statusPermMic", micGranted ? "granted" : "denied");
+};
 
 function formatDateStr(d) {
   const y = d.getFullYear();
@@ -155,7 +253,6 @@ function localizeTaiwanZh(text) {
   return out;
 }
 
-// 引擎 A：神經網路高速翻譯（備援與極速模式）
 async function fetchNeuralTranslate(cleaned, sl, tl) {
   const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=${encodeURIComponent(sl)}&tl=${encodeURIComponent(tl)}&dt=t&q=${encodeURIComponent(cleaned)}`;
   const res = await fetch(url);
@@ -166,7 +263,6 @@ async function fetchNeuralTranslate(cleaned, sl, tl) {
   return out;
 }
 
-// 引擎 B：AI 語境精準翻譯（針對日韓直播、口語與推活語境自然意譯）
 async function fetchAiPrecisionTranslate(cleaned, tgtLabel) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 3500);
@@ -187,7 +283,6 @@ async function fetchAiPrecisionTranslate(cleaned, tgtLabel) {
   }
 }
 
-// 雙引擎智慧翻譯管線
 async function translateText(rawText, overrideSrc = null, overrideTgt = null) {
   const cleaned = preprocessText(rawText);
   if (!cleaned) return "";
@@ -273,6 +368,7 @@ async function startMicVisualizer(barEl) {
   if (!barEl || !navigator.mediaDevices?.getUserMedia) return;
   try {
     micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    setPermBadge("statusPermMic", "granted");
     audioCtx = new (window.AudioContext || window.webkitAudioContext)();
     const src = audioCtx.createMediaStreamSource(micStream);
     const analyser = audioCtx.createAnalyser();
@@ -293,13 +389,21 @@ async function startMicVisualizer(barEl) {
   } catch (_) {}
 }
 
-function startContinuousSpeech(onUpdate, langOverride = null, vuBarEl = null) {
+async function startContinuousSpeech(onUpdate, langOverride = null, vuBarEl = null) {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!SR) {
     onUpdate("⚠️ 此瀏覽器不支援網頁即時語音辨識，請改用 Android Chrome 或直接於下方輸入文字翻譯", "", false);
     return;
   }
   stopAllStreams();
+
+  // 先主動請求麥克風權限，確保系統授權視窗正確跳出
+  const perm = await requestExplicitPermissions(false, true);
+  if (!perm.microphone && perm.error === "NotAllowedError") {
+    onUpdate("⚠️ 麥克風權限被拒絕，請點擊瀏覽器網址列左側圖示允許麥克風", "", false);
+    return;
+  }
+
   speechRec = new SR();
   speechRec.lang = getSpeechLocale(langOverride || prefs.srcLang);
   speechRec.continuous = true;
@@ -326,6 +430,7 @@ function startContinuousSpeech(onUpdate, langOverride = null, vuBarEl = null) {
   speechRec.onerror = (e) => {
     if (e.error === "not-allowed") {
       isListening = false;
+      setPermBadge("statusPermMic", "denied");
       onUpdate("⚠️ 請在瀏覽器網址列左側開啟「麥克風」權限後再試", "", false);
     }
   };
@@ -339,12 +444,9 @@ function startContinuousSpeech(onUpdate, langOverride = null, vuBarEl = null) {
   try { speechRec.start(); } catch (_) {}
 }
 
-// 高速雙層 OCR（優先雲端秒級辨識，失敗退回本機 Tesseract 並顯示進度）
 async function runSmartOcr(fileOrBlob, onProgress) {
-  // 1. 先壓縮圖片避免手機高畫素照片上傳過慢
   const compressedBlob = await compressImageToBlob(fileOrBlob, 1280);
 
-  // 2. 第一層：嘗試高速 OCR 端點（約 1～2 秒完成）
   try {
     onProgress?.("正在高速辨識圖片文字...");
     const ocrLang = prefs.srcLang === "ko" ? "kor" : prefs.srcLang === "en" ? "eng" : "jpn";
@@ -369,7 +471,6 @@ async function runSmartOcr(fileOrBlob, onProgress) {
     }
   } catch (_) {}
 
-  // 3. 第二層備援：本機瀏覽器 Tesseract.js OCR（附即時進度回報）
   try {
     if (!window.Tesseract) {
       onProgress?.("首次載入離線 OCR 引擎中...");
@@ -443,6 +544,29 @@ function parseTimeSec(t) {
   return 0;
 }
 
+async function initCameraPreview(videoEl, statusEl) {
+  if (typeof window.OshiBridge !== "undefined" && window.OshiBridge.requestAllPermissions) {
+    window.OshiBridge.requestAllPermissions();
+  }
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    statusEl.textContent = "目前環境不支援即時相機串流，請點擊右側「📷 系統相機拍照」";
+    return;
+  }
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: "environment" } },
+      audio: false
+    });
+    cameraStream = stream;
+    videoEl.srcObject = stream;
+    setPermBadge("statusPermCam", "granted");
+    statusEl.textContent = "相機已就緒！對準外文後點擊「📸 擷取畫面翻譯」";
+  } catch (err) {
+    setPermBadge("statusPermCam", "denied");
+    statusEl.textContent = `相機權限未開啟（${err.name || "NotAllowed"}），請點「🔐 請求相機權限」或改用系統相機拍照`;
+  }
+}
+
 function openWorkspace(toolKey) {
   stopAllStreams();
   activeTool = toolKey;
@@ -477,7 +601,7 @@ function openWorkspace(toolKey) {
       <input id="wsSessionTitle" type="text" class="dark-input" placeholder="自訂記錄標題（留空自動以日期時間命名）" />
       <div class="vu-wrap"><div id="vuBar" class="vu-fill"></div></div>
       <div class="subtitle-stage-box mt-8">
-        <div id="stageZh" class="stage-zh" style="font-size:${fontPx}">點擊「開始即時轉譯」或直接貼上直播句子...</div>
+        <div id="stageZh" class="stage-zh" style="font-size:${fontPx}">點擊「開始即時轉譯」將自動請求麥克風權限並輸出繁中字幕...</div>
         <div id="stageOrig" class="stage-orig" style="display:${prefs.showOrig ? "block" : "none"}"></div>
       </div>
       <div class="btn-row">
@@ -498,7 +622,7 @@ function openWorkspace(toolKey) {
         document.getElementById("stageZh").textContent = "已啟動系統耳機純內錄與跨 App 懸浮框！";
         return;
       }
-      document.getElementById("stageZh").textContent = "聆聽中，說話停頓後即時輸出繁體中文...";
+      document.getElementById("stageZh").textContent = "正在請求麥克風權限並開始聆聽...";
       startContinuousSpeech((zh, orig, isFinal) => {
         if (zh) {
           document.getElementById("stageZh").textContent = zh;
@@ -546,7 +670,7 @@ function openWorkspace(toolKey) {
   } else if (toolKey === "conv" || toolKey === "phone") {
     body.innerHTML = `
       <div id="chatStream" class="chat-stream">
-        <div class="chat-bubble">輸入或說出句子，支援雙向即時互譯與語音自動念出</div>
+        <div class="chat-bubble">輸入或點擊「🎙️ 語音」授權麥克風，支援雙向即時互譯與語音自動念出</div>
       </div>
       <textarea id="convText" class="dark-textarea mt-10" rows="2" placeholder="輸入要翻譯的內容..."></textarea>
       <div class="btn-row">
@@ -602,10 +726,14 @@ function openWorkspace(toolKey) {
           🖼️ 選擇相簿圖片 / 截圖
           <input type="file" id="imgFileInput" accept="image/*" style="display:none;" />
         </label>
+        <label class="grad-action-btn blue waterfall-btn" style="--stagger:2;display:flex;align-items:center;justify-content:center;">
+          📷 直接拍照辨識
+          <input type="file" id="imgCamInput" accept="image/*" capture="environment" style="display:none;" />
+        </label>
       </div>
       <img id="imgPreview" class="hidden mt-10" style="width:100%;max-height:170px;object-fit:contain;border-radius:10px;background:#0c0e14;" />
       <div class="subtitle-stage-box mt-10">
-        <div id="stageZh" class="stage-zh" style="font-size:${fontPx}">選擇截圖（或直接貼上圖片）後自動辨識並翻譯</div>
+        <div id="stageZh" class="stage-zh" style="font-size:${fontPx}">選擇截圖或直接拍照後自動辨識並翻譯</div>
         <div id="stageOrig" class="stage-orig"></div>
       </div>
     `;
@@ -630,55 +758,57 @@ function openWorkspace(toolKey) {
     document.getElementById("imgFileInput").onchange = (e) => {
       if (e.target.files[0]) handleImageBlob(e.target.files[0]);
     };
+    document.getElementById("imgCamInput").onchange = (e) => {
+      if (e.target.files[0]) handleImageBlob(e.target.files[0]);
+    };
   } else if (toolKey === "scan") {
     body.innerHTML = `
-      <video id="scanVideo" autoplay playsinline style="width:100%;max-height:190px;border-radius:12px;background:#000;object-fit:cover;"></video>
+      <video id="scanVideo" autoplay playsinline muted style="width:100%;max-height:190px;border-radius:12px;background:#000;object-fit:cover;"></video>
       <div class="btn-row">
-        <button type="button" id="btnSnapScan" class="grad-action-btn emerald waterfall-btn" style="--stagger:1">📸 擷取畫面翻譯</button>
-        <label class="grad-action-btn blue waterfall-btn" style="--stagger:2;display:flex;align-items:center;justify-content:center;">
-          📷 系統相機拍照
+        <button type="button" id="btnGrantCam" class="grad-action-btn blue waterfall-btn" style="--stagger:1">🔐 請求相機權限</button>
+        <button type="button" id="btnSnapScan" class="grad-action-btn emerald waterfall-btn" style="--stagger:2">📸 擷取畫面翻譯</button>
+        <label class="grad-action-btn rose waterfall-btn" style="--stagger:3;display:flex;align-items:center;justify-content:center;">
+          📷 系統相機
           <input type="file" id="nativeCamInput" accept="image/*" capture="environment" style="display:none;" />
         </label>
       </div>
       <div class="subtitle-stage-box mt-10">
-        <div id="stageZh" class="stage-zh" style="font-size:${fontPx}">對準外文菜單、海報或螢幕點擊「擷取畫面翻譯」</div>
+        <div id="stageZh" class="stage-zh" style="font-size:${fontPx}">正在請求相機權限，若未跳出請點「🔐 請求相機權限」</div>
         <div id="stageOrig" class="stage-orig"></div>
       </div>
     `;
 
-    navigator.mediaDevices?.getUserMedia({ video: { facingMode: { ideal: "environment" } } })
-      .then((stream) => {
-        cameraStream = stream;
-        document.getElementById("scanVideo").srcObject = stream;
-      })
-      .catch(() => {
-        document.getElementById("stageZh").textContent = "即時預覽未授權，請直接點擊右側「📷 系統相機拍照」";
-      });
+    const videoEl = document.getElementById("scanVideo");
+    const statusEl = document.getElementById("stageZh");
+    initCameraPreview(videoEl, statusEl);
+
+    document.getElementById("btnGrantCam").onclick = () => {
+      initCameraPreview(videoEl, statusEl);
+    };
 
     const processScanSource = async (src) => {
       const extracted = await runSmartOcr(src, (msg) => {
-        document.getElementById("stageZh").textContent = msg;
+        statusEl.textContent = msg;
       });
       if (!extracted) {
-        document.getElementById("stageZh").textContent = "未辨識到文字，請靠近一點再拍一次";
+        statusEl.textContent = "未辨識到文字，請靠近一點再拍一次";
         return;
       }
       const zh = await translateText(extracted);
-      document.getElementById("stageZh").textContent = zh;
+      statusEl.textContent = zh;
       document.getElementById("stageOrig").textContent = extracted;
       addRecord("掃一掃", extracted, zh);
     };
 
     document.getElementById("btnSnapScan").onclick = () => {
-      const video = document.getElementById("scanVideo");
-      if (!video.videoWidth) {
-        document.getElementById("stageZh").textContent = "相機尚未就緒，請改點右側「📷 系統相機拍照」";
+      if (!videoEl.videoWidth) {
+        statusEl.textContent = "相機尚未就緒，請先點「🔐 請求相機權限」或改用右側「📷 系統相機」";
         return;
       }
       const canvas = document.createElement("canvas");
-      canvas.width = video.videoWidth;
-      canvas.height = video.videoHeight;
-      canvas.getContext("2d").drawImage(video, 0, 0);
+      canvas.width = videoEl.videoWidth;
+      canvas.height = videoEl.videoHeight;
+      canvas.getContext("2d").drawImage(videoEl, 0, 0);
       processScanSource(canvas);
     };
 
@@ -744,7 +874,7 @@ function openWorkspace(toolKey) {
     };
 
     document.getElementById("btnMediaListen").onclick = () => {
-      document.getElementById("stageZh").textContent = "正在聽寫播放中的語音...";
+      document.getElementById("stageZh").textContent = "正在請求麥克風權限並聽寫播放中的語音...";
       startContinuousSpeech((zh, orig, isFinal) => {
         if (zh) document.getElementById("stageZh").textContent = zh;
         if (orig !== null) document.getElementById("stageOrig").textContent = orig;
@@ -773,7 +903,6 @@ function openWorkspace(toolKey) {
       const lines = raw.split(/\r?\n/);
       document.getElementById("stageZh").textContent = `正在高速翻譯 ${file.name}（共 ${lines.length} 行）...`;
 
-      // 每 12 行合併為一個批次請求，大幅縮短大型文件翻譯時間
       const outLines = [...lines];
       const batchIndices = [];
       const batchTexts = [];
@@ -815,7 +944,6 @@ function openWorkspace(toolKey) {
       a.click();
     };
   } else {
-    // 劃詞翻譯（支援整段貼上 ＋ 手指反白選取單字即時查義）
     body.innerHTML = `
       <textarea id="selInput" class="dark-textarea" rows="3" placeholder="貼上整段社群貼文後，可用手指反白選取其中任一單字或片語單獨翻譯..."></textarea>
       <div class="btn-row">
@@ -854,6 +982,7 @@ function openWorkspace(toolKey) {
     document.getElementById("btnPasteSel").onclick = async () => {
       try {
         const clip = await navigator.clipboard.readText();
+        setPermBadge("statusPermClip", "granted");
         if (clip) {
           selInput.value = clip;
           lastTargetSource = "";
@@ -882,16 +1011,15 @@ function openWorkspace(toolKey) {
   }
 }
 
-// 由下至上的瀑布延遲計算（第 3 排最先升起，接著第 2 排、第 1 排）
 function applyBottomUpWaterfall() {
   const tiles = document.querySelectorAll("#featureGrid .tile-card");
   tiles.forEach((tile) => {
     const row = Number(tile.dataset.row || 1);
     const col = Number(tile.dataset.col || 1);
-    const reverseRow = 3 - row; // row 3 -> 0, row 2 -> 1, row 1 -> 2
+    const reverseRow = 3 - row;
     const delayMs = reverseRow * 85 + (col - 1) * 35;
     tile.style.animation = "none";
-    tile.offsetHeight; // 觸發重繪使動畫每次切換都流暢重播
+    tile.offsetHeight;
     tile.style.setProperty("--wf-delay", `${delayMs}ms`);
     tile.style.animation = "";
   });
@@ -1007,11 +1135,20 @@ function switchTab(tabName) {
     n.classList.toggle("active", n.dataset.tab === tabName);
   });
   if (tabName === "home") applyBottomUpWaterfall();
+  if (tabName === "me") refreshPermissionBadges();
 }
 
 document.addEventListener("DOMContentLoaded", () => {
   applyBottomUpWaterfall();
   syncEngineBadges();
+  refreshPermissionBadges();
+
+  document.getElementById("btnRequestAllPerms").onclick = async () => {
+    const btn = document.getElementById("btnRequestAllPerms");
+    btn.textContent = "正在請求系統授權...";
+    await requestExplicitPermissions(true, true);
+    btn.textContent = "🔐 立即向系統請求全部權限";
+  };
 
   const toggleEngine = () => {
     prefs.engineMode = prefs.engineMode === "ai" ? "fast" : "ai";
@@ -1047,7 +1184,6 @@ document.addEventListener("DOMContentLoaded", () => {
     document.querySelectorAll(".tile-card").forEach((el) => el.classList.remove("active-tool"));
   };
 
-  // 頂部常駐懸浮條控制
   document.getElementById("btnPinOrig").onclick = () => {
     prefs.showOrig = !prefs.showOrig;
     document.getElementById("btnPinOrig").textContent = prefs.showOrig ? "原文:開" : "原文:關";
@@ -1066,7 +1202,6 @@ document.addEventListener("DOMContentLoaded", () => {
     document.getElementById("pinnedSubtitleBar").classList.add("hidden");
   };
 
-  // 底部導覽列
   document.querySelectorAll(".nav-item").forEach((btn) => {
     btn.onclick = () => switchTab(btn.dataset.tab);
   });
@@ -1089,7 +1224,6 @@ document.addEventListener("DOMContentLoaded", () => {
     renderCalendar();
   };
 
-  // 設定頁互動
   const btnPrefOrig = document.getElementById("btnPrefOrig");
   btnPrefOrig.textContent = prefs.showOrig ? "已開啟" : "已關閉";
   btnPrefOrig.classList.toggle("active", prefs.showOrig);
@@ -1118,7 +1252,6 @@ document.addEventListener("DOMContentLoaded", () => {
     translateCache.clear();
   };
 
-  // 記錄詳情彈窗控制
   document.getElementById("btnCloseModal").onclick = () => {
     if (activeModalRecordId) {
       const rec = records.find((r) => r.id === activeModalRecordId);
