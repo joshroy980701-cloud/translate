@@ -117,7 +117,6 @@ class LiveTranslateService : Service() {
         startForegroundNotification()
         setupOverlayWindow()
         refreshModeUI()
-        updateStatusBadge("⏳ 載入離線字典...")
 
         val projectionManager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
         mediaProjection = projectionManager.getMediaProjection(resultCode, data)
@@ -132,8 +131,7 @@ class LiveTranslateService : Service() {
                 startContinuousScreenOcr(sourceLang)
             },
             onError = { err ->
-                updateStatusBadge("⚠️ 字典失敗")
-                updateTranslatedText("離線字典下載失敗，請開啟網路連線後重試：$err", "")
+                updateTranslatedText("引擎初始化異常：$err", "")
             }
         )
 
@@ -158,8 +156,8 @@ class LiveTranslateService : Service() {
         manager.createNotificationChannel(channel)
 
         val notification: Notification = NotificationCompat.Builder(this, channelId)
-            .setContentTitle("OshiLive 離線即時翻譯運行中")
-            .setContentText("純內錄音訊與畫面轉譯（支援耳機收聽）")
+            .setContentTitle("OshiLive 低延遲即時翻譯運行中")
+            .setContentText("支援耳機純內錄與社群邊划邊翻")
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .build()
 
@@ -183,7 +181,7 @@ class LiveTranslateService : Service() {
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            y = 120
+            y = 110
         }
         overlayParams = params
 
@@ -256,18 +254,14 @@ class LiveTranslateService : Service() {
                     val dy = (event.rawY - initialTouchY).toInt()
                     if (abs(dx) > 8 || abs(dy) > 8) {
                         isDragging = true
-                        if (isMinimized) {
-                            params.x = initialX - dx
-                        }
+                        if (isMinimized) params.x = initialX - dx
                         params.y = initialY + dy
                         windowManager.updateViewLayout(overlayView, params)
                     }
                     true
                 }
                 MotionEvent.ACTION_UP -> {
-                    if (!isDragging && v.id == R.id.btnMiniBubble) {
-                        v.performClick()
-                    }
+                    if (!isDragging && v.id == R.id.btnMiniBubble) v.performClick()
                     true
                 }
                 else -> false
@@ -276,7 +270,6 @@ class LiveTranslateService : Service() {
 
         overlayView!!.setOnTouchListener(dragListener)
         btnMiniBubble.setOnTouchListener(dragListener)
-
         windowManager.addView(overlayView, params)
     }
 
@@ -292,10 +285,8 @@ class LiveTranslateService : Service() {
                 2 -> 19f
                 else -> 16f
             }
-            val subSp = mainSp - 3.5f
-
             tvMain?.setTextSize(TypedValue.COMPLEX_UNIT_SP, mainSp)
-            tvOrig?.setTextSize(TypedValue.COMPLEX_UNIT_SP, subSp)
+            tvOrig?.setTextSize(TypedValue.COMPLEX_UNIT_SP, mainSp - 3.5f)
 
             btnOrig?.text = if (showOriginal) "原文:開" else "原文:關"
             btnOrig?.setTextColor(if (showOriginal) Color.parseColor("#38BDF8") else Color.parseColor("#64748B"))
@@ -319,7 +310,7 @@ class LiveTranslateService : Service() {
             val btnToggleMode = overlayView?.findViewById<TextView>(R.id.btnToggleMode)
             if (currentMode == MODE_STREAM) {
                 btnToggleMode?.text = "🎙️ 直播內錄"
-                updateTranslatedText("等待主播語音（耳機純內錄中）...", "")
+                updateTranslatedText("低延遲串流就緒，等待主播語音...", "")
                 updateChatText("")
             } else {
                 btnToggleMode?.text = "📱 社群滑動"
@@ -341,7 +332,7 @@ class LiveTranslateService : Service() {
 
     @SuppressLint("MissingPermission")
     private fun startInternalAudioRecognition() {
-        thread(name = "InternalAudioThread") {
+        thread(name = "FastAudioThread") {
             try {
                 val config = OfflineRecognizerConfig(
                     modelConfig = OfflineModelConfig(
@@ -349,7 +340,7 @@ class LiveTranslateService : Service() {
                             model = "sense-voice/model.int8.onnx"
                         ),
                         tokens = "sense-voice/tokens.txt",
-                        numThreads = 2,
+                        numThreads = 4,
                         debug = false
                     )
                 )
@@ -396,7 +387,7 @@ class LiveTranslateService : Service() {
                         speechBuffer.clear()
                         preRollBuffer.clear()
                         isSpeaking = false
-                        Thread.sleep(250)
+                        Thread.sleep(200)
                         continue
                     }
 
@@ -413,7 +404,6 @@ class LiveTranslateService : Service() {
                     val rms = sqrt(sumSq / readCount)
                     val now = System.currentTimeMillis()
 
-                    // 降低觸發門檻至 0.0015，確保戴耳機調低媒體音量時仍能穩定捕捉內音
                     if (rms > 0.0015) {
                         if (!isSpeaking) {
                             isSpeaking = true
@@ -432,17 +422,15 @@ class LiveTranslateService : Service() {
                         preRollBuffer.addLast(floatChunk)
                     }
 
-                    if (isSpeaking && (now - lastVoiceMs >= 750 || now - chunkStartMs >= 4800)) {
+                    // 低延遲切分：停頓 380ms 或連續說話滿 2.2 秒立即輸出翻譯
+                    if (isSpeaking && (now - lastVoiceMs >= 380 || now - chunkStartMs >= 2200)) {
                         val samples = speechBuffer.toFloatArray()
                         speechBuffer.clear()
                         isSpeaking = false
 
-                        if (samples.size > sampleRate * 0.4) {
-                            // 自動音量增益補償，解決耳機低音量造成辨識率低的問題
+                        if (samples.size > sampleRate * 0.35) {
                             var peak = 0.001f
-                            for (s in samples) {
-                                peak = max(peak, abs(s))
-                            }
+                            for (s in samples) peak = max(peak, abs(s))
                             val gain = (0.35f / peak).coerceIn(1.0f, 15.0f)
                             if (gain > 1.05f) {
                                 for (i in samples.indices) {
@@ -470,7 +458,7 @@ class LiveTranslateService : Service() {
                     }
                 }
             } catch (t: Throwable) {
-                updateTranslatedText("語音引擎啟動異常：${t.javaClass.simpleName} - ${t.message}", "")
+                updateTranslatedText("內錄音訊異常：${t.message}", "")
             }
         }
     }
@@ -498,9 +486,9 @@ class LiveTranslateService : Service() {
             val jaLatinRecognizer = TextRecognition.getClient(JapaneseTextRecognizerOptions.Builder().build())
             val koRecognizer = TextRecognition.getClient(KoreanTextRecognizerOptions.Builder().build())
 
-            thread(name = "ScrollOcrThread") {
+            thread(name = "FastOcrThread") {
                 while (isRunning) {
-                    val sleepMs = if (currentMode == MODE_FEED) 450L else 1500L
+                    val sleepMs = if (currentMode == MODE_FEED) 300L else 1200L
                     Thread.sleep(sleepMs)
 
                     if (isMinimized || isOcrBusy.get()) continue
@@ -555,7 +543,7 @@ class LiveTranslateService : Service() {
                 koRecognizer.close()
             }
         } catch (t: Throwable) {
-            updateTranslatedText("畫面擷取啟動異常：${t.javaClass.simpleName} - ${t.message}", "")
+            updateTranslatedText("畫面擷取異常：${t.message}", "")
         }
     }
 
@@ -570,11 +558,15 @@ class LiveTranslateService : Service() {
             color = Color.BLACK
             style = Paint.Style.FILL
         }
-        val left = (loc[0] * scale).toInt()
-        val top = (loc[1] * scale).toInt()
-        val right = ((loc[0] + view.width) * scale).toInt()
-        val bottom = ((loc[1] + view.height) * scale).toInt()
-        canvas.drawRect(Rect(left, top, right, bottom), paint)
+        canvas.drawRect(
+            Rect(
+                (loc[0] * scale).toInt(),
+                (loc[1] * scale).toInt(),
+                ((loc[0] + view.width) * scale).toInt(),
+                ((loc[1] + view.height) * scale).toInt()
+            ),
+            paint
+        )
     }
 
     private fun hasFrameChanged(bitmap: Bitmap): Boolean {
@@ -588,18 +580,14 @@ class LiveTranslateService : Service() {
             (((p shr 16) and 0xFF) + ((p shr 8) and 0xFF) + (p and 0xFF)) / 3
         }
 
-        val prev = prevThumb
-        if (prev == null) {
+        val prev = prevThumb ?: run {
             prevThumb = luma
             return true
         }
 
         var diffSum = 0L
-        for (i in luma.indices) {
-            diffSum += abs(luma[i] - prev[i])
-        }
-        val avgDiff = diffSum.toFloat() / luma.size
-        return if (avgDiff >= 1.5f) {
+        for (i in luma.indices) diffSum += abs(luma[i] - prev[i])
+        return if (diffSum.toFloat() / luma.size >= 1.5f) {
             prevThumb = luma
             true
         } else {
@@ -616,9 +604,9 @@ class LiveTranslateService : Service() {
             if (i > 0) {
                 val prevLast = sb.lastOrNull()
                 val currFirst = line.firstOrNull()
-                val isLatinBoundary = prevLast != null && currFirst != null &&
-                        prevLast.code < 128 && currFirst.code < 128
-                if (isLatinBoundary) sb.append(' ')
+                if (prevLast != null && currFirst != null && prevLast.code < 128 && currFirst.code < 128) {
+                    sb.append(' ')
+                }
             }
             sb.append(line)
         }
@@ -675,13 +663,9 @@ class LiveTranslateService : Service() {
     }
 
     private fun handleFeedBlocks(cleanBlocks: List<String>) {
-        val mainPosts = cleanBlocks
+        val primaryPost = cleanBlocks
             .filter { !isNoiseText(it) }
-            .sortedByDescending { it.length }
-            .take(2)
-
-        if (mainPosts.isEmpty()) return
-        val primaryPost = mainPosts.first()
+            .maxByOrNull { it.length } ?: return
 
         translator?.translateSmart(primaryPost, skipIfSameAsTarget = true) { translated ->
             if (!translated.isNullOrEmpty() && currentMode == MODE_FEED) {
