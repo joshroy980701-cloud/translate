@@ -1,9 +1,8 @@
 :root {
-  --bg-page: #0c0e14;
-  --bg-surface: #151822;
-  --bg-tile: #181c28;
-  --border-subtle: #262c3d;
-  --border-strong: #363f57;
+  --bg-page: #0b0d13;
+  --bg-surface: #141822;
+  --border-subtle: #252c3e;
+  --border-strong: #37415a;
   --text-main: #f3f4f6;
   --text-muted: #9ca3af;
   --accent-orange: #f59e0b;
@@ -22,12 +21,30 @@ body {
   color: var(--text-main);
   font-family: -apple-system, BlinkMacSystemFont, "Noto Sans TC", "Segoe UI", sans-serif;
   line-height: 1.45;
-  padding: 12px 14px 86px;
+  padding: 12px 14px 88px;
 }
 
 .app-shell {
   max-width: 520px;
   margin: 0 auto;
+}
+
+/* 由下至上的瀑布動畫關鍵影格 */
+@keyframes waterfallRise {
+  0% {
+    opacity: 0;
+    transform: translateY(34px) scale(0.96);
+    background-position: 0% 100%;
+  }
+  65% {
+    opacity: 1;
+    transform: translateY(-2px) scale(1.005);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    background-position: 0% 0%;
+  }
 }
 
 /* 頂部列 */
@@ -41,30 +58,52 @@ body {
 .brand-wrap {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 9px;
 }
 
-.brand-dot {
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  border: 2px solid var(--accent-green);
+.brand-frame {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  border: 1.5px solid #34d399;
+  color: #34d399;
+  background: linear-gradient(180deg, rgba(52, 211, 153, 0.16) 0%, rgba(16, 185, 129, 0.04) 100%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.brand-frame svg {
+  width: 19px;
+  height: 19px;
 }
 
 .top-bar h1 {
-  font-size: 18px;
+  font-size: 16px;
   font-weight: 700;
-  letter-spacing: 0.02em;
+  line-height: 1.2;
+}
+
+.model-pill {
+  margin-top: 3px;
+  background: linear-gradient(180deg, rgba(56, 189, 248, 0.22) 0%, rgba(37, 99, 235, 0.08) 100%);
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  color: #7dd3fc;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 8px;
+  cursor: pointer;
 }
 
 .lang-switcher {
   display: flex;
   align-items: center;
-  gap: 6px;
-  background: var(--bg-surface);
+  gap: 4px;
+  background: linear-gradient(180deg, #1a2030 0%, #131722 100%);
   border: 1px solid var(--border-subtle);
   border-radius: 12px;
-  padding: 4px 8px;
+  padding: 4px 7px;
 }
 
 .lang-switcher select {
@@ -77,13 +116,78 @@ body {
 }
 
 .lang-switcher select option {
-  background: #151822;
+  background: #141822;
   color: #f3f4f6;
 }
 
-.arrow-icon {
-  color: var(--text-muted);
+.swap-btn {
+  background: none;
+  border: none;
+  color: #38bdf8;
+  font-size: 13px;
+  font-weight: 700;
+  padding: 2px 4px;
+  cursor: pointer;
+}
+
+/* 頁面頂部常駐懸浮字幕膠囊 */
+.pinned-bar {
+  position: sticky;
+  top: 8px;
+  z-index: 60;
+  max-width: 520px;
+  margin: 0 auto 12px;
+  background: linear-gradient(180deg, rgba(22, 29, 44, 0.96) 0%, rgba(13, 17, 26, 0.96) 100%);
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  border-radius: 16px;
+  padding: 10px 13px;
+  animation: waterfallRise 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.pinned-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.pinned-badge {
+  font-size: 11px;
+  font-weight: 700;
+  color: #34d399;
+}
+
+.pinned-actions {
+  display: flex;
+  gap: 5px;
+}
+
+.mini-grad-btn {
+  background: linear-gradient(180deg, #1f293b 0%, #131926 100%);
+  border: 1px solid #334155;
+  color: #e2e8f0;
+  font-size: 10px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 7px;
+  cursor: pointer;
+}
+
+.mini-grad-btn.danger {
+  border-color: rgba(248, 113, 113, 0.5);
+  color: #fca5a5;
+}
+
+.pinned-zh {
+  margin-top: 6px;
+  font-size: 16px;
+  font-weight: 700;
+  color: #ffffff;
+}
+
+.pinned-orig {
+  margin-top: 3px;
   font-size: 12px;
+  color: #94a3b8;
 }
 
 /* 分頁切換 */
@@ -95,7 +199,7 @@ body {
   display: block;
 }
 
-/* 4x3 邊框化功能矩陣 */
+/* 4x3 平面漸層＋邊框化圖示功能矩陣 */
 .feature-grid {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
@@ -103,9 +207,8 @@ body {
 }
 
 .tile-card {
-  background: var(--bg-tile);
-  border: 1px solid var(--border-subtle);
   border-radius: 14px;
+  border: 1px solid var(--border-subtle);
   padding: 13px 6px 11px;
   display: flex;
   flex-direction: column;
@@ -114,19 +217,29 @@ body {
   gap: 8px;
   color: var(--text-main);
   cursor: pointer;
-  transition: transform 0.12s ease, border-color 0.15s ease, background 0.15s ease;
+  background-size: 100% 200%;
+  background-position: 0% 0%;
+  transition: transform 0.14s ease, border-color 0.2s ease, background-position 0.35s ease;
+  /* 由下至上的瀑布動畫套用 */
+  animation: waterfallRise 0.58s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: var(--wf-delay, 0ms);
+}
+
+.tile-card:hover,
+.tile-card:active {
+  background-position: 0% 100%;
 }
 
 .tile-card:active {
-  transform: scale(0.96);
+  transform: scale(0.95);
 }
 
 .tile-card.active-tool {
   border-width: 1.5px;
-  background: #1d2333;
+  border-color: currentColor;
 }
 
-/* 邊框化圖示外框 */
+/* 邊框化圖示框 */
 .icon-frame {
   width: 36px;
   height: 36px;
@@ -135,7 +248,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(255, 255, 255, 0.02);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.06) 0%, rgba(255, 255, 255, 0.01) 100%);
 }
 
 .icon-frame svg {
@@ -146,12 +259,10 @@ body {
 .tile-label {
   font-size: 12px;
   font-weight: 600;
-  color: #e5e7eb;
-  letter-spacing: 0.01em;
+  color: #f1f5f9;
   white-space: nowrap;
 }
 
-/* 第 11 項雙格寬卡片（懸浮字幕 / 直播翻譯） */
 .tile-wide {
   grid-column: span 2;
   flex-direction: row;
@@ -164,22 +275,66 @@ body {
   font-size: 13px;
 }
 
-/* 11 種功能專屬邊框與線條色調 */
-.tone-amber { color: #f59e0b; border-color: rgba(245, 158, 11, 0.26); }
-.tone-cyan { color: #38bdf8; border-color: rgba(56, 189, 248, 0.26); }
-.tone-emerald { color: #10b981; border-color: rgba(16, 185, 129, 0.26); }
-.tone-sky { color: #60a5fa; border-color: rgba(96, 165, 250, 0.26); }
-.tone-coral { color: #f87171; border-color: rgba(248, 113, 113, 0.26); }
-.tone-violet { color: #a78bfa; border-color: rgba(167, 139, 250, 0.26); }
-.tone-blue { color: #3b82f6; border-color: rgba(59, 130, 246, 0.26); }
-.tone-teal { color: #2dd4bf; border-color: rgba(45, 212, 191, 0.26); }
-.tone-green { color: #34d399; border-color: rgba(52, 211, 153, 0.26); }
-.tone-orange { color: #fb923c; border-color: rgba(251, 146, 60, 0.26); }
-.tone-rose { color: #fb7185; border-color: rgba(251, 113, 133, 0.34); background: #211820; }
+/* 11 組平面漸層按鈕配色（兩段式垂直漸層支援由下至上流動） */
+.grad-amber {
+  color: #fbbf24;
+  border-color: rgba(251, 191, 36, 0.32);
+  background-image: linear-gradient(180deg, #272017 0%, #171822 55%, #332717 100%);
+}
+.grad-cyan {
+  color: #38bdf8;
+  border-color: rgba(56, 189, 248, 0.32);
+  background-image: linear-gradient(180deg, #162534 0%, #161924 55%, #183247 100%);
+}
+.grad-emerald {
+  color: #34d399;
+  border-color: rgba(52, 211, 153, 0.32);
+  background-image: linear-gradient(180deg, #152824 0%, #161a23 55%, #173830 100%);
+}
+.grad-sky {
+  color: #60a5fa;
+  border-color: rgba(96, 165, 250, 0.32);
+  background-image: linear-gradient(180deg, #172236 0%, #161924 55%, #1b2d4a 100%);
+}
+.grad-coral {
+  color: #f87171;
+  border-color: rgba(248, 113, 113, 0.32);
+  background-image: linear-gradient(180deg, #2b1b20 0%, #171923 55%, #3b2026 100%);
+}
+.grad-violet {
+  color: #a78bfa;
+  border-color: rgba(167, 139, 250, 0.32);
+  background-image: linear-gradient(180deg, #211c33 0%, #161924 55%, #2b2345 100%);
+}
+.grad-blue {
+  color: #3b82f6;
+  border-color: rgba(59, 130, 246, 0.32);
+  background-image: linear-gradient(180deg, #162138 0%, #161924 55%, #192b4d 100%);
+}
+.grad-teal {
+  color: #2dd4bf;
+  border-color: rgba(45, 212, 191, 0.32);
+  background-image: linear-gradient(180deg, #142728 0%, #161924 55%, #173638 100%);
+}
+.grad-green {
+  color: #4ade80;
+  border-color: rgba(74, 222, 128, 0.32);
+  background-image: linear-gradient(180deg, #162820 0%, #161924 55%, #19382a 100%);
+}
+.grad-orange {
+  color: #fb923c;
+  border-color: rgba(251, 146, 60, 0.32);
+  background-image: linear-gradient(180deg, #2a1e18 0%, #171923 55%, #3a261b 100%);
+}
+.grad-rose {
+  color: #fb7185;
+  border-color: rgba(251, 113, 133, 0.42);
+  background-image: linear-gradient(180deg, #2e1a24 0%, #1a1722 55%, #422030 100%);
+}
 
-/* 通用卡片容器 */
+/* 通用平面漸層卡片 */
 .surface-card {
-  background: var(--bg-surface);
+  background: linear-gradient(180deg, #171c28 0%, #121620 100%);
   border: 1px solid var(--border-subtle);
   border-radius: 16px;
   padding: 16px;
@@ -219,7 +374,7 @@ body {
 /* 動態工作區 */
 .workspace-card {
   border-color: #334155;
-  background: #131724;
+  animation: waterfallRise 0.4s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .workspace-header {
@@ -233,7 +388,7 @@ body {
 .ws-title-wrap {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
 }
 
 .ws-badge {
@@ -241,13 +396,22 @@ body {
   font-weight: 700;
   color: #34d399;
   border: 1px solid #34d399;
+  background: linear-gradient(180deg, rgba(52, 211, 153, 0.16) 0%, rgba(16, 185, 129, 0.04) 100%);
   padding: 2px 9px;
   border-radius: 8px;
 }
 
+.ws-engine {
+  font-size: 11px;
+  color: #7dd3fc;
+  background: rgba(56, 189, 248, 0.12);
+  padding: 2px 7px;
+  border-radius: 6px;
+}
+
 .ws-latency {
   font-size: 11px;
-  color: #38bdf8;
+  color: #94a3b8;
 }
 
 .workspace-body {
@@ -266,47 +430,81 @@ body {
   font-weight: 700;
   color: #ffffff;
   min-height: 44px;
+  word-break: break-word;
 }
 
 .stage-orig {
   font-size: 13px;
   color: #9ca3af;
   margin-top: 6px;
+  word-break: break-word;
 }
 
+/* 平面漸層操作按鈕 ＋ 瀑布動畫 */
 .btn-row {
   display: flex;
   gap: 8px;
   margin-top: 10px;
 }
 
-.action-btn {
+.grad-action-btn {
   flex: 1;
   height: 42px;
   border-radius: 11px;
-  border: 1px solid #34d399;
-  background: rgba(16, 185, 129, 0.14);
-  color: #34d399;
   font-size: 13px;
   font-weight: 700;
   cursor: pointer;
+  background-size: 100% 200%;
+  background-position: 0% 0%;
+  transition: transform 0.12s ease, background-position 0.3s ease;
 }
 
-.action-btn.blue {
-  border-color: #38bdf8;
-  background: rgba(56, 189, 248, 0.14);
-  color: #38bdf8;
+.grad-action-btn:hover,
+.grad-action-btn:active {
+  background-position: 0% 100%;
 }
 
-.action-btn.danger {
-  flex: 0.55;
-  border-color: #f87171;
-  background: rgba(248, 113, 113, 0.12);
-  color: #fca5a5;
+.grad-action-btn:active {
+  transform: scale(0.96);
+}
+
+.grad-action-btn.emerald {
+  border: 1px solid rgba(52, 211, 153, 0.55);
+  color: #ecfdf5;
+  background-image: linear-gradient(180deg, #10b981 0%, #059669 50%, #047857 100%);
+}
+
+.grad-action-btn.blue {
+  border: 1px solid rgba(56, 189, 248, 0.55);
+  color: #f0f9ff;
+  background-image: linear-gradient(180deg, #0ea5e9 0%, #2563eb 50%, #1d4ed8 100%);
+}
+
+.grad-action-btn.rose {
+  flex: 0.65;
+  border: 1px solid rgba(251, 113, 133, 0.55);
+  color: #fff1f2;
+  background-image: linear-gradient(180deg, #f43f5e 0%, #be123c 50%, #9f1239 100%);
+}
+
+.waterfall-btn {
+  animation: waterfallRise 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: calc(var(--stagger, 1) * 55ms);
+}
+
+.grad-pill-btn {
+  background: linear-gradient(180deg, #0ea5e9 0%, #2563eb 100%);
+  border: 1px solid rgba(125, 211, 252, 0.5);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 5px 11px;
+  border-radius: 9px;
+  cursor: pointer;
 }
 
 .outline-btn {
-  background: transparent;
+  background: linear-gradient(180deg, #1b2130 0%, #131722 100%);
   border: 1px solid var(--border-strong);
   color: #d1d5db;
   font-size: 12px;
@@ -325,30 +523,73 @@ body {
   color: #fca5a5;
 }
 
+/* 音量波紋指示條 */
+.vu-wrap {
+  height: 6px;
+  background: #0c0e14;
+  border: 1px solid var(--border-subtle);
+  border-radius: 99px;
+  overflow: hidden;
+  margin-top: 8px;
+}
+
+.vu-fill {
+  height: 100%;
+  width: 4%;
+  background: linear-gradient(90deg, #34d399, #38bdf8);
+  transition: width 0.08s linear;
+}
+
+/* 對話氣泡列表 */
+.chat-stream {
+  max-height: 210px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.chat-bubble {
+  padding: 9px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border-subtle);
+  background: linear-gradient(180deg, #182032 0%, #111624 100%);
+  animation: waterfallRise 0.35s ease both;
+}
+
+.chat-bubble.mine {
+  border-color: rgba(52, 211, 153, 0.35);
+  background: linear-gradient(180deg, #152824 0%, #101b1a 100%);
+}
+
 /* 最近的對話、同傳記錄列表 */
 .record-list {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  margin-top: 14px;
+  gap: 10px;
+  margin-top: 12px;
 }
 
 .record-item {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 6px 4px;
-  border-radius: 10px;
+  padding: 8px 9px;
+  border-radius: 11px;
+  border: 1px solid rgba(37, 44, 62, 0.65);
+  background: linear-gradient(180deg, rgba(26, 32, 48, 0.55) 0%, rgba(17, 21, 32, 0.55) 100%);
   cursor: pointer;
+  animation: waterfallRise 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: var(--wf-delay, 0ms);
 }
 
 .record-item:active {
-  background: rgba(255, 255, 255, 0.04);
+  transform: scale(0.98);
 }
 
 .record-icon {
-  width: 26px;
-  height: 26px;
+  width: 28px;
+  height: 28px;
   border-radius: 8px;
   border: 1.4px solid #10b981;
   color: #10b981;
@@ -370,7 +611,7 @@ body {
 
 .record-title {
   font-size: 14px;
-  font-weight: 500;
+  font-weight: 600;
   color: #e5e7eb;
   white-space: nowrap;
   overflow: hidden;
@@ -379,8 +620,11 @@ body {
 
 .record-sub {
   font-size: 11px;
-  color: #6b7280;
+  color: #9ca3af;
   margin-top: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* 輸入框與設定 */
@@ -452,7 +696,7 @@ body {
 
 .cal-cell.selected {
   border-color: #38bdf8;
-  background: rgba(56, 189, 248, 0.12);
+  background: linear-gradient(180deg, rgba(56, 189, 248, 0.2) 0%, rgba(37, 99, 235, 0.08) 100%);
 }
 
 .cal-dot {
@@ -469,7 +713,7 @@ body {
   left: 0;
   right: 0;
   bottom: 0;
-  background: #12151e;
+  background: linear-gradient(180deg, #141824 0%, #0e111a 100%);
   border-top: 1px solid var(--border-subtle);
   display: flex;
   justify-content: space-around;
@@ -497,4 +741,26 @@ body {
 
 .nav-item.active {
   color: var(--accent-orange);
+}
+
+/* 詳情彈窗 */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(5, 7, 11, 0.78);
+  z-index: 80;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 14px;
+}
+
+.modal-sheet {
+  width: 100%;
+  max-width: 520px;
+  background: linear-gradient(180deg, #181e2c 0%, #111520 100%);
+  border: 1px solid var(--border-strong);
+  border-radius: 18px;
+  padding: 16px;
+  animation: waterfallRise 0.35s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
