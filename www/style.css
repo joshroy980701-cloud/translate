@@ -20,12 +20,12 @@ body {
   background: var(--bg-root);
   color: var(--text-main);
   font-family: -apple-system, BlinkMacSystemFont, "Noto Sans TC", "Segoe UI", sans-serif;
-  line-height: 1.45;
-  padding: 18px 16px 40px;
+  line-height: 1.5;
+  padding: 18px 16px 42px;
 }
 
 .app-shell {
-  max-width: 520px;
+  max-width: 540px;
   margin: 0 auto;
   display: flex;
   flex-direction: column;
@@ -36,13 +36,12 @@ body {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 4px 2px;
+  padding: 2px;
 }
 
 .top-bar h1 {
   font-size: 22px;
   font-weight: 700;
-  letter-spacing: 0.02em;
 }
 
 .subtitle {
@@ -52,9 +51,9 @@ body {
 }
 
 .badge {
-  background: #16263b;
-  border: 1px solid var(--accent-blue);
-  color: var(--accent-blue);
+  background: #102a27;
+  border: 1px solid var(--accent-green);
+  color: var(--accent-green);
   font-size: 11px;
   font-weight: 700;
   padding: 5px 10px;
@@ -65,32 +64,81 @@ body {
   background: var(--bg-card);
   border: 1px solid var(--border-card);
   border-radius: 18px;
-  padding: 15px;
+  padding: 16px;
 }
 
-.status-banner {
-  background: var(--bg-input);
-  color: var(--accent-green);
+.subtitle-stage {
+  border-color: #26354d;
+  background: linear-gradient(180deg, #151c2c 0%, #111520 100%);
+}
+
+.status-pill {
   font-size: 12px;
-  padding: 10px 12px;
-  border-radius: 12px;
-  border: 1px solid #1e293b;
+  font-weight: 700;
+  color: var(--accent-green);
+}
+
+.mini-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.chip-btn {
+  background: var(--bg-input);
+  border: 1px solid #263044;
+  color: var(--text-sub);
+  font-size: 11px;
+  font-weight: 600;
+  padding: 4px 8px;
+  border-radius: 9px;
+  cursor: pointer;
+}
+
+.chip-btn.active {
+  border-color: var(--accent-blue);
+  color: var(--accent-blue);
+}
+
+.main-subtitle {
+  margin-top: 12px;
+  min-height: 54px;
+  font-size: 17px;
+  font-weight: 700;
+  color: #ffffff;
+  line-height: 1.5;
+  word-break: break-word;
+}
+
+.sub-original {
+  margin-top: 6px;
+  font-size: 13px;
+  color: #94a3b8;
+  min-height: 18px;
+  word-break: break-word;
 }
 
 .action-row {
   display: flex;
   gap: 10px;
-  margin-top: 12px;
+  margin-top: 14px;
+}
+
+.mt-8 {
+  margin-top: 8px;
+}
+
+.mt-14 {
+  margin-top: 14px;
 }
 
 .btn {
   border: none;
-  border-radius: 14px;
+  border-radius: 13px;
   font-size: 14px;
   font-weight: 700;
-  height: 48px;
+  height: 46px;
   cursor: pointer;
-  transition: transform 0.1s ease, opacity 0.15s ease;
+  transition: transform 0.1s ease;
 }
 
 .btn:active {
@@ -98,7 +146,7 @@ body {
 }
 
 .btn-primary {
-  flex: 2;
+  flex: 2.2;
   background: var(--accent-green);
   color: #042f2e;
 }
@@ -110,13 +158,18 @@ body {
   border: 1px solid #7f1d1d;
 }
 
-.btn-secondary {
+.btn-blue {
+  flex: 2.2;
   background: #1e3a5f;
   color: #e0f2fe;
   border: 1px solid var(--accent-blue);
-  padding: 0 14px;
-  height: 40px;
-  font-size: 13px;
+}
+
+.btn-ghost {
+  flex: 1;
+  background: var(--bg-input);
+  color: var(--text-sub);
+  border: 1px solid #232a3d;
 }
 
 .section-title {
@@ -127,8 +180,19 @@ body {
   margin-bottom: 8px;
 }
 
-.mt-14 {
-  margin-top: 14px;
+.row-between {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.row-between .section-title {
+  margin-bottom: 0;
+}
+
+.hint-tag {
+  font-size: 11px;
+  color: var(--accent-blue);
 }
 
 .pill-group {
@@ -154,59 +218,19 @@ body {
   color: #ffffff;
 }
 
-.split-row {
-  display: flex;
-  gap: 10px;
-}
-
-.flex-1 {
-  flex: 1;
-}
-
-.row-between {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 8px;
-}
-
-.row-between .section-title {
-  margin-bottom: 0;
-}
-
-.hint-tag {
-  font-size: 11px;
-  color: var(--accent-blue);
-}
-
-.test-box {
-  display: flex;
-  gap: 8px;
-}
-
-input[type="text"],
 textarea {
   width: 100%;
+  margin-top: 8px;
   background: var(--bg-input);
   border: 1px solid #1e2433;
   border-radius: 12px;
   color: #e2e8f0;
-  font-size: 13px;
-  padding: 10px 12px;
+  font-size: 14px;
+  padding: 11px 12px;
   outline: none;
+  resize: vertical;
 }
 
-input[type="text"]:focus,
 textarea:focus {
   border-color: var(--accent-blue);
-}
-
-.test-result {
-  margin-top: 8px;
-  font-size: 13px;
-  color: #7dd3fc;
-  background: #0b0f17;
-  padding: 9px 12px;
-  border-radius: 10px;
-  min-height: 38px;
 }
