@@ -158,6 +158,9 @@ let cameraStream = null;
 let audioCtx = null;
 let vuTimer = null;
 let pipWin = null;
+let isNativeCaptureActive = false;
+let suppressNextNativeStop = false;
+let nativeStopResetTimer = null;
 let activeModalRecordId = null;
 let activeImgObjUrl = null;
 let activeMediaObjUrl = null;
@@ -265,6 +268,28 @@ function revokeUrl(url) {
   if (url) {
     try { URL.revokeObjectURL(url); } catch (_) {}
   }
+}
+
+function closePipWindowSafely() {
+  if (!pipWin) return;
+  const w = pipWin;
+  pipWin = null;
+  if (!w.closed) {
+    try { w.close(); } catch (_) {}
+  }
+}
+
+function stopNativeCaptureFromApp() {
+  if (typeof window.OshiBridge === "undefined") return;
+  if (isNativeCaptureActive) {
+    suppressNextNativeStop = true;
+    clearTimeout(nativeStopResetTimer);
+    nativeStopResetTimer = setTimeout(() => {
+      suppressNextNativeStop = false;
+    }, 1500);
+  }
+  isNativeCaptureActive = false;
+  window.OshiBridge.stopCapture();
 }
 
 function triggerDownload(content, filename, mime = "text/plain;charset=utf-8") {
@@ -387,8 +412,44 @@ window.onNativePermissionsResult = function (camGranted, micGranted) {
 };
 
 window.onNativeStatusUpdate = function (msg) {
+  const text = String(msg || "");
+  if (text.includes("運行中")) {
+    isNativeCaptureActive = true;
+  } else if (
+    text.includes("已取消") ||
+    text.includes("失敗") ||
+    text.includes("缺少") ||
+    text.includes("無法")
+  ) {
+    isNativeCaptureActive = false;
+  }
   const el = document.getElementById("stageZh");
-  if (el) el.textContent = msg;
+  if (el && activeTool === "live") {
+    el.textContent = text;
+  } else if (text) {
+    showToast(text);
+  }
+};
+
+window.onNativeCaptureStopped = function () {
+  const fromAppStop = suppressNextNativeStop;
+  suppressNextNativeStop = false;
+  clearTimeout(nativeStopResetTimer);
+  isNativeCaptureActive = false;
+  closePipWindowSafely();
+  document.getElementById("pinnedSubtitleBar")?.classList.add("hidden");
+  if (fromAppStop) return;
+  if (activeTool === "live") {
+    stopAllStreams();
+    const saved = flushUnsavedSession();
+    const stageZh = document.getElementById("stageZh");
+    if (stageZh) {
+      stageZh.textContent = saved
+        ? "已從懸浮視窗停止並儲存記錄"
+        : "已從懸浮視窗停止並關閉";
+    }
+  }
+  showToast("已關閉懸浮視窗");
 };
 
 // ==========================================
@@ -722,12 +783,27 @@ async function translateText(rawText, overrideSrc = null, overrideTgt = null, op
 }
 
 function updatePinnedBar(zh, orig) {
+  // 先同步 Document PiP 小視窗（即使頂部字幕條隱藏中也能即時更新）
+  if (pipWin && !pipWin.closed) {
+    try {
+      const pipZh = pipWin.document.getElementById("pipZh");
+      const pipOrig = pipWin.document.getElementById("pipOrig");
+      if (zh && pipZh) pipZh.textContent = zh;
+      if (pipOrig && orig !== null && orig !== undefined) {
+        pipOrig.textContent = orig || "";
+        pipOrig.style.display = prefs.showOrig && orig ? "block" : "none";
+      }
+    } catch (_) {}
+  }
+
   const bar = document.getElementById("pinnedSubtitleBar");
   if (!bar || bar.classList.contains("hidden")) return;
   if (zh) document.getElementById("pinnedZh").textContent = zh;
   const origEl = document.getElementById("pinnedOrig");
-  origEl.textContent = orig || "";
-  origEl.style.display = prefs.showOrig && orig ? "block" : "none";
+  if (orig !== null && orig !== undefined) {
+    origEl.textContent = orig || "";
+    origEl.style.display = prefs.showOrig && orig ? "block" : "none";
+  }
 }
 
 // ==========================================
@@ -761,6 +837,7 @@ function stopAllStreams() {
   docCancelFlag = true;
   mediaCancelFlag = true;
   pendingAfterNativePerm = null;
+  closePipWindowSafely();
 
   if (selectionListener) {
     document.removeEventListener("selectionchange", selectionListener);
@@ -1285,22 +1362,19 @@ function openWorkspace(toolKey) {
 
     document.getElementById("btnWsStart").onclick = () => {
       if (toolKey === "live" && typeof window.OshiBridge !== "undefined") {
+        isNativeCaptureActive = true;
+        suppressNextNativeStop = false;
         window.OshiBridge.startCapture("stream", prefs.srcLang, prefs.tgtLang, prefs.showOrig, prefs.fontSize, prefs.glossary);
-        document.getElementById("stageZh").textContent = "已啟動系統耳機內錄與跨 App 懸浮視窗";
+        document.getElementById("stageZh").textContent = "正在請求系統螢幕擷取與懸浮窗授權...";
         return;
       }
       document.getElementById("stageZh").textContent = "正在啟動語音辨識...";
       startContinuousSpeech((zh, orig, isFinal, isRefine) => {
         const stageZh = document.getElementById("stageZh");
         const stageOrig = document.getElementById("stageOrig");
-        if (zh && stageZh) {
-          stageZh.textContent = zh;
-          if (pipWin && !pipWin.closed) {
-            const p = pipWin.document.getElementById("pipZh");
-            if (p) p.textContent = zh;
-          }
-        }
+        if (zh && stageZh) stageZh.textContent = zh;
         if (orig !== null && stageOrig) stageOrig.textContent = orig;
+        updatePinnedBar(zh, orig);
         if (isFinal && zh) {
           sessionUnsavedLog.push({ ts: formatTimestampShort(), orig, zh });
           appendMeetingRow(orig, zh);
@@ -1314,17 +1388,62 @@ function openWorkspace(toolKey) {
       document.getElementById("pinnedSubtitleBar").classList.remove("hidden");
       if ("documentPictureInPicture" in window) {
         try {
-          pipWin = await window.documentPictureInPicture.requestWindow({ width: 420, height: 140 });
-          pipWin.document.body.innerHTML = `<div style="background:#0b0d13;color:#fff;font-family:sans-serif;padding:14px;height:100vh;box-sizing:border-box;"><div id="pipZh" style="font-size:18px;font-weight:700;">${escapeHtml(document.getElementById("stageZh").textContent)}</div></div>`;
+          if (pipWin && !pipWin.closed) {
+            pipWin.focus();
+            showToast("懸浮小視窗已開啟");
+            return;
+          }
+          pipWin = await window.documentPictureInPicture.requestWindow({ width: 420, height: 156 });
+          const currentZh = document.getElementById("stageZh")?.textContent || "";
+          const currentOrig = document.getElementById("stageOrig")?.textContent || "";
+          pipWin.document.body.style.cssText = "margin:0;background:#0b0d13;color:#f3f4f6;font-family:-apple-system,BlinkMacSystemFont,'Noto Sans TC',sans-serif;height:100vh;box-sizing:border-box;padding:12px;display:flex;flex-direction:column;gap:6px;overflow:hidden;";
+          pipWin.document.body.innerHTML = `
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-shrink:0;">
+              <span style="font-size:11px;font-weight:700;color:#34d399;letter-spacing:0.3px;">OshiLive 即時字幕</span>
+              <button type="button" id="btnPipClose" style="background:linear-gradient(180deg,#f43f5e 0%,#9f1239 100%);border:1px solid rgba(251,113,133,0.65);color:#fff1f2;font-size:11px;font-weight:700;padding:4px 9px;border-radius:7px;cursor:pointer;display:inline-flex;align-items:center;gap:4px;">
+                <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+                <span>關閉</span>
+              </button>
+            </div>
+            <div id="pipZh" style="font-size:18px;font-weight:700;line-height:1.35;color:#fff;overflow:auto;flex:1;">${escapeHtml(currentZh)}</div>
+            <div id="pipOrig" style="font-size:12px;color:#9ca3af;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:${prefs.showOrig && currentOrig ? "block" : "none"};">${escapeHtml(currentOrig)}</div>
+          `;
+
+          const shutdownFromPip = () => {
+            closePipWindowSafely();
+            if (toolKey === "live" || isNativeCaptureActive) {
+              stopNativeCaptureFromApp();
+            }
+            stopAllStreams();
+            const saved = flushUnsavedSession();
+            document.getElementById("pinnedSubtitleBar")?.classList.add("hidden");
+            const stageZh = document.getElementById("stageZh");
+            if (stageZh && (activeTool === "live" || activeTool === "simultaneous" || activeTool === "meeting")) {
+              stageZh.textContent = saved ? "已從懸浮窗停止並儲存記錄" : "已從懸浮窗停止並關閉";
+            }
+            showToast("已關閉懸浮視窗");
+          };
+
+          const myPip = pipWin;
+          myPip.document.getElementById("btnPipClose").onclick = shutdownFromPip;
+          // 使用者改點瀏覽器內建 PiP 右上角 X 時，同步停止收音與原生擷取
+          myPip.addEventListener("pagehide", () => {
+            if (pipWin !== myPip) return;
+            pipWin = null;
+            shutdownFromPip();
+          });
         } catch (_) {}
       }
-      showToast("已開啟頂部常駐懸浮字幕條");
+      showToast("已開啟懸浮字幕（可直接點右上關閉）");
     };
 
     document.getElementById("btnWsStop").onclick = () => {
-      if (typeof window.OshiBridge !== "undefined") window.OshiBridge.stopCapture();
+      if (toolKey === "live" || isNativeCaptureActive) {
+        stopNativeCaptureFromApp();
+      }
       stopAllStreams();
       const saved = flushUnsavedSession();
+      document.getElementById("pinnedSubtitleBar")?.classList.add("hidden");
       document.getElementById("stageZh").textContent = saved
         ? "已停止並儲存至「最近的對話、同傳記錄」"
         : "已停止轉譯";
@@ -2118,7 +2237,7 @@ document.addEventListener("DOMContentLoaded", () => {
   renderRecentRecords();
   dirtyTabs.home = false;
 
-  // 背景分頁時釋放高耗資源
+  // 背景分頁時釋放高耗資源（不中斷懸浮窗與原生擷取）
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) {
       if (cameraStream) {
@@ -2225,6 +2344,7 @@ document.addEventListener("DOMContentLoaded", () => {
   };
   document.getElementById("btnPinClose").onclick = () => {
     document.getElementById("pinnedSubtitleBar").classList.add("hidden");
+    closePipWindowSafely();
   };
 
   // 導覽列
