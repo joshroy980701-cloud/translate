@@ -23,6 +23,65 @@ jobs:
         with:
           gradle-version: '8.7'
 
+      - name: Configure Google Maven Central Mirror
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cat <<'EOF' > ~/.gradle/init.d/maven-central-mirror.gradle
+          import org.gradle.api.artifacts.repositories.MavenArtifactRepository
+
+          def mirrorUrl = 'https://maven-central.storage-download.googleapis.com/maven2/'
+          def centralUrl = 'https://repo.maven.apache.org/maven2/'
+
+          def configureMirror = { repos ->
+              repos.withType(MavenArtifactRepository).all { repo ->
+                  if (repo.name != 'MavenCentralFallback') {
+                      def u = repo.url.toString()
+                      if (u.startsWith('https://repo.maven.apache.org/maven2') ||
+                          u.startsWith('https://repo1.maven.org/maven2')) {
+                          repo.url = URI.create(mirrorUrl)
+                      }
+                  }
+              }
+          }
+
+          gradle.beforeSettings { settings ->
+              configureMirror(settings.buildscript.repositories)
+              configureMirror(settings.pluginManagement.repositories)
+          }
+
+          gradle.settingsEvaluated { settings ->
+              def depRepos = settings.dependencyResolutionManagement.repositories
+              configureMirror(depRepos)
+              def hasCentral = depRepos.any {
+                  it instanceof MavenArtifactRepository && it.url.toString().startsWith(mirrorUrl)
+              }
+              if (hasCentral && depRepos.findByName('MavenCentralFallback') == null) {
+                  depRepos.maven {
+                      name = 'MavenCentralFallback'
+                      url = URI.create(centralUrl)
+                  }
+              }
+          }
+
+          gradle.beforeProject { project ->
+              configureMirror(project.buildscript.repositories)
+          }
+
+          gradle.afterProject { project ->
+              def projRepos = project.repositories
+              configureMirror(projRepos)
+              def hasCentral = projRepos.any {
+                  it instanceof MavenArtifactRepository && it.url.toString().startsWith(mirrorUrl)
+              }
+              if (hasCentral && projRepos.findByName('MavenCentralFallback') == null) {
+                  projRepos.maven {
+                      name = 'MavenCentralFallback'
+                      url = URI.create(centralUrl)
+                  }
+              }
+          }
+          EOF
+
       - name: Bundle Web Assets and Offline Speech Model
         run: |
           mkdir -p app/src/main/assets/sense-voice
