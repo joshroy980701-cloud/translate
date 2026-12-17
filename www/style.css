@@ -248,8 +248,9 @@ body {
 }
 
 .mini-grad-btn.danger {
-  border-color: rgba(248, 113, 113, 0.5);
-  color: #fca5a5;
+  border-color: rgba(248, 113, 113, 0.65);
+  background: linear-gradient(180deg, #3b1922 0%, #261018 100%);
+  color: #fecaca;
 }
 
 .pinned-zh {
@@ -333,19 +334,7 @@ body {
   white-space: nowrap;
 }
 
-.tile-wide {
-  grid-column: span 2;
-  flex-direction: row;
-  justify-content: center;
-  gap: 10px;
-  padding: 13px 12px;
-}
-
-.tile-wide .tile-label {
-  font-size: 13px;
-}
-
-/* 11 組平面漸層按鈕配色 */
+/* 12 組平面漸層按鈕配色 */
 .grad-amber {
   color: #fbbf24;
   border-color: rgba(251, 191, 36, 0.32);
@@ -395,6 +384,11 @@ body {
   color: #fb923c;
   border-color: rgba(251, 146, 60, 0.32);
   background-image: linear-gradient(180deg, #2a1e18 0%, #171923 100%);
+}
+.grad-fuchsia {
+  color: #e879f9;
+  border-color: rgba(232, 121, 249, 0.36);
+  background-image: linear-gradient(180deg, #2b1a34 0%, #171823 100%);
 }
 .grad-rose {
   color: #fb7185;
@@ -706,6 +700,87 @@ body {
 .cue-orig {
   font-size: 11px;
   color: #9ca3af;
+}
+
+/* 歌詞翻譯雙語檢視區 */
+.lyrics-meta-bar {
+  font-size: 11.5px;
+  color: #e879f9;
+  margin-top: 8px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  background: rgba(232, 121, 249, 0.08);
+  border: 1px solid rgba(232, 121, 249, 0.25);
+}
+
+.lyrics-list {
+  max-height: 280px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-top: 10px;
+  padding: 8px;
+  border-radius: 12px;
+  background: #0c0e14;
+  border: 1px solid var(--border-subtle);
+}
+
+.lyrics-row {
+  width: 100%;
+  text-align: left;
+  padding: 7px 10px;
+  border-radius: 9px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-main);
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+
+.lyrics-row:active {
+  opacity: 0.85;
+}
+
+.lyrics-row.active {
+  border-color: rgba(232, 121, 249, 0.65);
+  background: rgba(232, 121, 249, 0.12);
+}
+
+.lyrics-row.section-hdr {
+  font-size: 11px;
+  font-weight: 700;
+  color: #e879f9;
+  letter-spacing: 0.3px;
+  padding: 5px 8px 2px;
+  cursor: default;
+}
+
+.lyrics-row.spacer {
+  height: 8px;
+  padding: 0;
+  cursor: default;
+}
+
+.lyrics-time {
+  font-size: 10px;
+  color: #94a3b8;
+  font-variant-numeric: tabular-nums;
+  margin-bottom: 1px;
+}
+
+.lyrics-zh {
+  font-size: 14.5px;
+  font-weight: 700;
+  color: #f8fafc;
+  line-height: 1.4;
+}
+
+.lyrics-orig {
+  font-size: 12px;
+  color: #9ca3af;
+  margin-top: 1px;
+  line-height: 1.35;
 }
 
 /* 對話氣泡列表 */
