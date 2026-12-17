@@ -38,6 +38,70 @@ let records = JSON.parse(localStorage.getItem(STORAGE_RECORDS) || "null") || [
   }
 ];
 
+// 統一邊框化 SVG 線條圖示庫（取代全部 Emoji）
+const ICON_PATHS = {
+  cpu: `<rect x="6" y="6" width="12" height="12" rx="2.5"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/>`,
+  bolt: `<path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z"/>`,
+  mic: `<rect x="9" y="3" width="6" height="10" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>`,
+  stop: `<rect x="6" y="6" width="12" height="12" rx="2"/>`,
+  pin: `<path d="M9 4h6l-1 5 3 3v2H7v-2l3-3-1-5z"/><path d="M12 14v6"/>`,
+  send: `<path d="M4 12h14M13 6l6 6-6 6"/>`,
+  speaker: `<path d="M5 9v6h4l5 4V5L9 9H5z"/><path d="M17 9a4 4 0 0 1 0 6"/>`,
+  image: `<rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M21 16l-5-5-6 6-2-2-5 5"/>`,
+  camera: `<path d="M4 8a2 2 0 0 1 2-2h2l1.5-2h5L16 6h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8z"/><circle cx="12" cy="12.5" r="3"/>`,
+  lock: `<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>`,
+  scan: `<path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/><path d="M4 12h16"/>`,
+  folder: `<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/>`,
+  subtitle: `<rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M7 12h4M13 12h4M7 15.5h6"/>`,
+  file: `<path d="M6 3h8l4 4v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M14 3v4h4M8 12h8M8 16h5"/>`,
+  download: `<path d="M12 4v11M8 11l4 4 4-4M5 19h14"/>`,
+  clipboard: `<rect x="8" y="3" width="8" height="4" rx="1"/><path d="M8 5H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/>`,
+  copy: `<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/>`,
+  star: `<path d="M12 3.5l2.6 5.3 5.9.8-4.3 4.2 1 5.9L12 16.9l-5.2 2.8 1-5.9-4.3-4.2 5.9-.8L12 3.5z"/>`,
+  trash: `<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>`,
+  check: `<path d="M5 12.5l4.5 4.5L19 7.5"/>`,
+  x: `<path d="M6 6l12 12M18 6L6 18"/>`,
+  alert: `<path d="M12 4l9 16H3L12 4z"/><path d="M12 10v4M12 17h.01"/>`,
+  chat: `<path d="M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-6l-4 4v-4H6a2 2 0 0 1-2-2V6z"/>`,
+  video: `<rect x="3" y="6" width="13" height="12" rx="2.5"/><path d="M16 10.5l5-3v9l-5-3v-3z"/>`,
+  audio: `<path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4"/>`,
+  meeting: `<rect x="4" y="7" width="16" height="11" rx="3"/><path d="M12 3v4M9 12h.01M15 12h.01M9.5 15h5"/>`,
+  phone: `<path d="M6.5 4h3l1.5 4-2 1.5a12 12 0 0 0 5.5 5.5L16 13l4 1.5v3a2 2 0 0 1-2.2 2A15.5 15.5 0 0 1 4.5 6.2 2 2 0 0 1 6.5 4z"/>`,
+  book: `<rect x="5" y="3" width="14" height="18" rx="2.5"/><path d="M9 8h6M9 12h6M9 16h3"/>`,
+  radio: `<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/>`
+};
+
+function framedIcon(name, frameClass = "btn-icon-frame") {
+  const path = ICON_PATHS[name] || ICON_PATHS.mic;
+  return `<span class="${frameClass}" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${path}</svg></span>`;
+}
+
+function escapeHtml(str) {
+  return String(str ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function getRecordIconName(type) {
+  const map = {
+    "對話翻譯": "chat",
+    "圖片翻譯": "image",
+    "同步口譯": "mic",
+    "掃一掃": "scan",
+    "影片翻譯": "video",
+    "音訊翻譯": "audio",
+    "文件翻譯": "file",
+    "線上會議": "meeting",
+    "電話翻譯": "phone",
+    "劃詞翻譯": "book",
+    "懸浮字幕 / 直播翻譯": "radio"
+  };
+  return map[type] || "mic";
+}
+
 const colloquialRules = [
   [/マジで/g, "本当に"],
   [/めっちゃ|めっさ/g, "とても"],
@@ -87,9 +151,10 @@ let cameraStream = null;
 let pipWin = null;
 let activeModalRecordId = null;
 
-let calYear = 2026;
-let calMonth = 11;
-let selectedCalDate = formatDateStr(new Date());
+const today = new Date();
+let calYear = today.getFullYear();
+let calMonth = today.getMonth();
+let selectedCalDate = formatDateStr(today);
 
 // ==========================================
 // 裝置權限檢查與主動向系統請求授權模組
@@ -125,22 +190,21 @@ function setPermBadge(elId, state) {
   const el = document.getElementById(elId);
   if (!el) return;
   if (state === "granted") {
-    el.textContent = "✅ 已授權";
+    el.innerHTML = `${framedIcon("check", "mini-icon-frame")}<span>已授權</span>`;
     el.style.borderColor = "#34d399";
     el.style.color = "#34d399";
   } else if (state === "denied") {
-    el.textContent = "❌ 已被封鎖";
+    el.innerHTML = `${framedIcon("x", "mini-icon-frame")}<span>已被封鎖</span>`;
     el.style.borderColor = "#f87171";
     el.style.color = "#fca5a5";
   } else {
-    el.textContent = "⚠️ 待授權";
+    el.innerHTML = `${framedIcon("alert", "mini-icon-frame")}<span>待授權</span>`;
     el.style.borderColor = "#fbbf24";
     el.style.color = "#fbbf24";
   }
 }
 
 async function requestExplicitPermissions(needCamera = true, needMic = true) {
-  // 若在 Android APK 殼內，先呼叫原生層請求 CAMERA 與 RECORD_AUDIO 系統權限
   if (typeof window.OshiBridge !== "undefined" && window.OshiBridge.requestAllPermissions) {
     window.OshiBridge.requestAllPermissions();
   }
@@ -189,6 +253,11 @@ async function requestExplicitPermissions(needCamera = true, needMic = true) {
 window.onNativePermissionsResult = function (camGranted, micGranted) {
   setPermBadge("statusPermCam", camGranted ? "granted" : "denied");
   setPermBadge("statusPermMic", micGranted ? "granted" : "denied");
+};
+
+window.onNativeStatusUpdate = function (msg) {
+  const el = document.getElementById("stageZh");
+  if (el) el.textContent = msg;
 };
 
 function formatDateStr(d) {
@@ -392,15 +461,16 @@ async function startMicVisualizer(barEl) {
 async function startContinuousSpeech(onUpdate, langOverride = null, vuBarEl = null) {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!SR) {
-    onUpdate("⚠️ 此瀏覽器不支援網頁即時語音辨識，請改用 Android Chrome 或直接於下方輸入文字翻譯", "", false);
+    onUpdate("此瀏覽器不支援網頁即時語音辨識，請改用 Android Chrome 或直接於下方輸入文字翻譯", "", false);
     return;
   }
   stopAllStreams();
 
-  // 先主動請求麥克風權限，確保系統授權視窗正確跳出
   const perm = await requestExplicitPermissions(false, true);
   if (!perm.microphone && perm.error === "NotAllowedError") {
-    onUpdate("⚠️ 麥克風權限被拒絕，請點擊瀏覽器網址列左側圖示允許麥克風", "", false);
+    const convBtn = document.getElementById("btnConvMic");
+    if (convBtn) convBtn.innerHTML = `${framedIcon("mic")}<span>語音</span>`;
+    onUpdate("麥克風權限被拒絕，請點擊瀏覽器網址列左側圖示允許麥克風", "", false);
     return;
   }
 
@@ -431,7 +501,9 @@ async function startContinuousSpeech(onUpdate, langOverride = null, vuBarEl = nu
     if (e.error === "not-allowed") {
       isListening = false;
       setPermBadge("statusPermMic", "denied");
-      onUpdate("⚠️ 請在瀏覽器網址列左側開啟「麥克風」權限後再試", "", false);
+      const convBtn = document.getElementById("btnConvMic");
+      if (convBtn) convBtn.innerHTML = `${framedIcon("mic")}<span>語音</span>`;
+      onUpdate("請在瀏覽器網址列左側開啟「麥克風」權限後再試", "", false);
     }
   };
 
@@ -549,7 +621,7 @@ async function initCameraPreview(videoEl, statusEl) {
     window.OshiBridge.requestAllPermissions();
   }
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-    statusEl.textContent = "目前環境不支援即時相機串流，請點擊右側「📷 系統相機拍照」";
+    statusEl.textContent = "目前環境不支援即時相機串流，請點擊「系統相機」拍照";
     return;
   }
   try {
@@ -560,10 +632,10 @@ async function initCameraPreview(videoEl, statusEl) {
     cameraStream = stream;
     videoEl.srcObject = stream;
     setPermBadge("statusPermCam", "granted");
-    statusEl.textContent = "相機已就緒！對準外文後點擊「📸 擷取畫面翻譯」";
+    statusEl.textContent = "相機已就緒，對準外文後點擊「擷取翻譯」";
   } catch (err) {
     setPermBadge("statusPermCam", "denied");
-    statusEl.textContent = `相機權限未開啟（${err.name || "NotAllowed"}），請點「🔐 請求相機權限」或改用系統相機拍照`;
+    statusEl.textContent = `相機權限未開啟（${err.name || "NotAllowed"}），請點「請求權限」或改用系統相機`;
   }
 }
 
@@ -601,17 +673,17 @@ function openWorkspace(toolKey) {
       <input id="wsSessionTitle" type="text" class="dark-input" placeholder="自訂記錄標題（留空自動以日期時間命名）" />
       <div class="vu-wrap"><div id="vuBar" class="vu-fill"></div></div>
       <div class="subtitle-stage-box mt-8">
-        <div id="stageZh" class="stage-zh" style="font-size:${fontPx}">點擊「開始即時轉譯」將自動請求麥克風權限並輸出繁中字幕...</div>
+        <div id="stageZh" class="stage-zh" style="font-size:${fontPx}">點擊「開始轉譯」將自動請求麥克風權限並輸出繁中字幕...</div>
         <div id="stageOrig" class="stage-orig" style="display:${prefs.showOrig ? "block" : "none"}"></div>
       </div>
       <div class="btn-row">
-        <button type="button" id="btnWsStart" class="grad-action-btn emerald waterfall-btn" style="--stagger:1">🎙️ 開始即時轉譯</button>
-        <button type="button" id="btnWsFloat" class="grad-action-btn blue waterfall-btn" style="--stagger:2">📌 頂部懸浮條</button>
-        <button type="button" id="btnWsStop" class="grad-action-btn rose waterfall-btn" style="--stagger:3">停止</button>
+        <button type="button" id="btnWsStart" class="grad-action-btn emerald waterfall-btn" style="--stagger:1">${framedIcon("mic")}<span>開始轉譯</span></button>
+        <button type="button" id="btnWsFloat" class="grad-action-btn blue waterfall-btn" style="--stagger:2">${framedIcon("pin")}<span>懸浮條</span></button>
+        <button type="button" id="btnWsStop" class="grad-action-btn rose waterfall-btn" style="--stagger:3">${framedIcon("stop")}<span>停止</span></button>
       </div>
       <div class="btn-row mt-8">
         <input id="quickLiveText" type="text" class="dark-input" placeholder="無麥克風時可直接貼上直播台詞秒翻..." />
-        <button type="button" id="btnQuickLiveSend" class="outline-btn">翻譯</button>
+        <button type="button" id="btnQuickLiveSend" class="outline-btn">${framedIcon("send", "mini-icon-frame")}<span>翻譯</span></button>
       </div>
     `;
 
@@ -619,7 +691,7 @@ function openWorkspace(toolKey) {
     document.getElementById("btnWsStart").onclick = () => {
       if (toolKey === "live" && typeof window.OshiBridge !== "undefined") {
         window.OshiBridge.startCapture("stream", prefs.srcLang, prefs.tgtLang, prefs.showOrig, prefs.fontSize, prefs.glossary);
-        document.getElementById("stageZh").textContent = "已啟動系統耳機純內錄與跨 App 懸浮框！";
+        document.getElementById("stageZh").textContent = "已啟動系統耳機純內錄與跨 App 懸浮框";
         return;
       }
       document.getElementById("stageZh").textContent = "正在請求麥克風權限並開始聆聽...";
@@ -638,7 +710,7 @@ function openWorkspace(toolKey) {
       if ("documentPictureInPicture" in window) {
         try {
           pipWin = await window.documentPictureInPicture.requestWindow({ width: 420, height: 140 });
-          pipWin.document.body.innerHTML = `<div style="background:#0b0d13;color:#fff;font-family:sans-serif;padding:14px;height:100vh;box-sizing:border-box;"><div id="pipZh" style="font-size:18px;font-weight:700;">${document.getElementById("stageZh").textContent}</div></div>`;
+          pipWin.document.body.innerHTML = `<div style="background:#0b0d13;color:#fff;font-family:sans-serif;padding:14px;height:100vh;box-sizing:border-box;"><div id="pipZh" style="font-size:18px;font-weight:700;">${escapeHtml(document.getElementById("stageZh").textContent)}</div></div>`;
         } catch (_) {}
       }
     };
@@ -670,13 +742,13 @@ function openWorkspace(toolKey) {
   } else if (toolKey === "conv" || toolKey === "phone") {
     body.innerHTML = `
       <div id="chatStream" class="chat-stream">
-        <div class="chat-bubble">輸入或點擊「🎙️ 語音」授權麥克風，支援雙向即時互譯與語音自動念出</div>
+        <div class="chat-bubble">輸入或點擊「語音」授權麥克風，支援雙向即時互譯與語音自動念出</div>
       </div>
       <textarea id="convText" class="dark-textarea mt-10" rows="2" placeholder="輸入要翻譯的內容..."></textarea>
       <div class="btn-row">
-        <button type="button" id="btnToZh" class="grad-action-btn emerald waterfall-btn" style="--stagger:1">對方外文 → 繁中</button>
-        <button type="button" id="btnToForeign" class="grad-action-btn blue waterfall-btn" style="--stagger:2">繁中 → 外文並朗讀</button>
-        <button type="button" id="btnConvMic" class="grad-action-btn rose waterfall-btn" style="--stagger:3">🎙️ 語音</button>
+        <button type="button" id="btnToZh" class="grad-action-btn emerald waterfall-btn" style="--stagger:1">${framedIcon("send")}<span>外文轉繁中</span></button>
+        <button type="button" id="btnToForeign" class="grad-action-btn blue waterfall-btn" style="--stagger:2">${framedIcon("speaker")}<span>繁中轉外文並朗讀</span></button>
+        <button type="button" id="btnConvMic" class="grad-action-btn rose waterfall-btn" style="--stagger:3">${framedIcon("mic")}<span>語音</span></button>
       </div>
     `;
 
@@ -684,7 +756,7 @@ function openWorkspace(toolKey) {
       const box = document.getElementById("chatStream");
       const item = document.createElement("div");
       item.className = `chat-bubble ${isMine ? "mine" : ""}`;
-      item.innerHTML = `<div style="font-size:15px;font-weight:700;color:#fff;">${translated}</div><div style="font-size:12px;color:#9ca3af;margin-top:3px;">${orig}</div>`;
+      item.innerHTML = `<div style="font-size:15px;font-weight:700;color:#fff;">${escapeHtml(translated)}</div><div style="font-size:12px;color:#9ca3af;margin-top:3px;">${escapeHtml(orig)}</div>`;
       box.appendChild(item);
       box.scrollTop = box.scrollHeight;
       addRecord(titles[toolKey], orig, translated);
@@ -709,12 +781,13 @@ function openWorkspace(toolKey) {
     };
 
     document.getElementById("btnConvMic").onclick = () => {
+      const btn = document.getElementById("btnConvMic");
       if (isListening) {
         stopAllStreams();
-        document.getElementById("btnConvMic").textContent = "🎙️ 語音";
+        btn.innerHTML = `${framedIcon("mic")}<span>語音</span>`;
         return;
       }
-      document.getElementById("btnConvMic").textContent = "⏹ 停止";
+      btn.innerHTML = `${framedIcon("stop")}<span>停止</span>`;
       startContinuousSpeech((zh, orig, isFinal) => {
         if (isFinal && zh) appendChat(orig, zh, false);
       });
@@ -722,12 +795,12 @@ function openWorkspace(toolKey) {
   } else if (toolKey === "image") {
     body.innerHTML = `
       <div class="btn-row">
-        <label class="grad-action-btn emerald waterfall-btn" style="--stagger:1;display:flex;align-items:center;justify-content:center;">
-          🖼️ 選擇相簿圖片 / 截圖
+        <label class="grad-action-btn emerald waterfall-btn" style="--stagger:1">
+          ${framedIcon("image")}<span>選擇相簿圖片 / 截圖</span>
           <input type="file" id="imgFileInput" accept="image/*" style="display:none;" />
         </label>
-        <label class="grad-action-btn blue waterfall-btn" style="--stagger:2;display:flex;align-items:center;justify-content:center;">
-          📷 直接拍照辨識
+        <label class="grad-action-btn blue waterfall-btn" style="--stagger:2">
+          ${framedIcon("camera")}<span>直接拍照辨識</span>
           <input type="file" id="imgCamInput" accept="image/*" capture="environment" style="display:none;" />
         </label>
       </div>
@@ -765,15 +838,15 @@ function openWorkspace(toolKey) {
     body.innerHTML = `
       <video id="scanVideo" autoplay playsinline muted style="width:100%;max-height:190px;border-radius:12px;background:#000;object-fit:cover;"></video>
       <div class="btn-row">
-        <button type="button" id="btnGrantCam" class="grad-action-btn blue waterfall-btn" style="--stagger:1">🔐 請求相機權限</button>
-        <button type="button" id="btnSnapScan" class="grad-action-btn emerald waterfall-btn" style="--stagger:2">📸 擷取畫面翻譯</button>
-        <label class="grad-action-btn rose waterfall-btn" style="--stagger:3;display:flex;align-items:center;justify-content:center;">
-          📷 系統相機
+        <button type="button" id="btnGrantCam" class="grad-action-btn blue waterfall-btn" style="--stagger:1">${framedIcon("lock")}<span>請求權限</span></button>
+        <button type="button" id="btnSnapScan" class="grad-action-btn emerald waterfall-btn" style="--stagger:2">${framedIcon("scan")}<span>擷取翻譯</span></button>
+        <label class="grad-action-btn rose waterfall-btn" style="--stagger:3">
+          ${framedIcon("camera")}<span>系統相機</span>
           <input type="file" id="nativeCamInput" accept="image/*" capture="environment" style="display:none;" />
         </label>
       </div>
       <div class="subtitle-stage-box mt-10">
-        <div id="stageZh" class="stage-zh" style="font-size:${fontPx}">正在請求相機權限，若未跳出請點「🔐 請求相機權限」</div>
+        <div id="stageZh" class="stage-zh" style="font-size:${fontPx}">正在請求相機權限，若未跳出請點「請求權限」</div>
         <div id="stageOrig" class="stage-orig"></div>
       </div>
     `;
@@ -802,7 +875,7 @@ function openWorkspace(toolKey) {
 
     document.getElementById("btnSnapScan").onclick = () => {
       if (!videoEl.videoWidth) {
-        statusEl.textContent = "相機尚未就緒，請先點「🔐 請求相機權限」或改用右側「📷 系統相機」";
+        statusEl.textContent = "相機尚未就緒，請先點「請求權限」或改用「系統相機」";
         return;
       }
       const canvas = document.createElement("canvas");
@@ -819,12 +892,12 @@ function openWorkspace(toolKey) {
     const acceptType = toolKey === "video" ? "video/*" : "audio/*";
     body.innerHTML = `
       <div class="btn-row">
-        <label class="grad-action-btn emerald waterfall-btn" style="--stagger:1;display:flex;align-items:center;justify-content:center;">
-          📂 選擇${toolKey === "video" ? "影片" : "音訊"}檔
+        <label class="grad-action-btn emerald waterfall-btn" style="--stagger:1">
+          ${framedIcon("folder")}<span>選擇${toolKey === "video" ? "影片" : "音訊"}檔</span>
           <input type="file" id="mediaFileInput" accept="${acceptType}" style="display:none;" />
         </label>
-        <label class="grad-action-btn blue waterfall-btn" style="--stagger:2;display:flex;align-items:center;justify-content:center;">
-          💬 載入 .srt 字幕
+        <label class="grad-action-btn blue waterfall-btn" style="--stagger:2">
+          ${framedIcon("subtitle")}<span>載入 .srt 字幕</span>
           <input type="file" id="srtFileInput" accept=".srt,.vtt" style="display:none;" />
         </label>
       </div>
@@ -834,8 +907,8 @@ function openWorkspace(toolKey) {
         <div id="stageOrig" class="stage-orig"></div>
       </div>
       <div class="btn-row">
-        <button type="button" id="btnMediaListen" class="grad-action-btn emerald waterfall-btn" style="--stagger:3">🎙️ 同步聽寫語音</button>
-        <button type="button" id="btnMediaStop" class="grad-action-btn rose waterfall-btn" style="--stagger:4">停止</button>
+        <button type="button" id="btnMediaListen" class="grad-action-btn emerald waterfall-btn" style="--stagger:3">${framedIcon("mic")}<span>同步聽寫語音</span></button>
+        <button type="button" id="btnMediaStop" class="grad-action-btn rose waterfall-btn" style="--stagger:4">${framedIcon("stop")}<span>停止</span></button>
       </div>
     `;
 
@@ -870,7 +943,7 @@ function openWorkspace(toolKey) {
       const file = e.target.files[0];
       if (!file) return;
       cues = parseSrtSubtitles(await file.text());
-      document.getElementById("stageZh").textContent = `已載入 ${cues.length} 句時間軸字幕，播放影片即自動雙語同步！`;
+      document.getElementById("stageZh").textContent = `已載入 ${cues.length} 句時間軸字幕，播放即自動雙語同步`;
     };
 
     document.getElementById("btnMediaListen").onclick = () => {
@@ -884,15 +957,15 @@ function openWorkspace(toolKey) {
     document.getElementById("btnMediaStop").onclick = stopAllStreams;
   } else if (toolKey === "doc") {
     body.innerHTML = `
-      <label class="grad-action-btn emerald waterfall-btn" style="--stagger:1;display:flex;align-items:center;justify-content:center;">
-        📄 選擇文件檔 (.txt / .srt / .vtt / .md)
+      <label class="grad-action-btn emerald waterfall-btn" style="--stagger:1;width:100%;">
+        ${framedIcon("file")}<span>選擇文件檔 (.txt / .srt / .vtt / .md)</span>
         <input type="file" id="docFileInput" accept=".txt,.srt,.vtt,.md,.csv" style="display:none;" />
       </label>
       <div class="subtitle-stage-box mt-10">
         <div id="stageZh" class="stage-zh" style="font-size:14px;max-height:170px;overflow:auto;">批次分段高速翻譯整份文件，保留原有段落與字幕時間軸</div>
       </div>
       <div class="btn-row">
-        <button type="button" id="btnDownloadDoc" class="grad-action-btn blue waterfall-btn hidden" style="--stagger:2">⬇️ 下載繁中譯文檔</button>
+        <button type="button" id="btnDownloadDoc" class="grad-action-btn blue waterfall-btn hidden" style="--stagger:2">${framedIcon("download")}<span>下載繁中譯文檔</span></button>
       </div>
     `;
     let translatedDocContent = "";
@@ -947,9 +1020,9 @@ function openWorkspace(toolKey) {
     body.innerHTML = `
       <textarea id="selInput" class="dark-textarea" rows="3" placeholder="貼上整段社群貼文後，可用手指反白選取其中任一單字或片語單獨翻譯..."></textarea>
       <div class="btn-row">
-        <button type="button" id="btnPasteSel" class="grad-action-btn blue waterfall-btn" style="--stagger:1">📋 一鍵貼上</button>
-        <button type="button" id="btnSpeakSel" class="grad-action-btn emerald waterfall-btn" style="--stagger:2">🔊 朗讀</button>
-        <button type="button" id="btnSaveGlossary" class="grad-action-btn rose waterfall-btn" style="--stagger:3">⭐ 存詞彙</button>
+        <button type="button" id="btnPasteSel" class="grad-action-btn blue waterfall-btn" style="--stagger:1">${framedIcon("clipboard")}<span>貼上</span></button>
+        <button type="button" id="btnSpeakSel" class="grad-action-btn emerald waterfall-btn" style="--stagger:2">${framedIcon("speaker")}<span>朗讀</span></button>
+        <button type="button" id="btnSaveGlossary" class="grad-action-btn rose waterfall-btn" style="--stagger:3">${framedIcon("star")}<span>存詞彙</span></button>
       </div>
       <div class="subtitle-stage-box mt-10">
         <div id="stageZh" class="stage-zh" style="font-size:${fontPx}">整段或反白劃詞譯文將即時顯示於此...</div>
@@ -1026,17 +1099,17 @@ function applyBottomUpWaterfall() {
 }
 
 function createRecordRowHTML(rec, index) {
+  const iconName = getRecordIconName(rec.type);
   return `
-    <div class="record-item" data-id="${rec.id}" style="--wf-delay:${index * 45}ms">
-      <span class="record-icon">
+    <div class="record-item" data-id="${escapeHtml(rec.id)}" style="--wf-delay:${index * 45}ms">
+      <span class="record-icon" aria-hidden="true">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-          <rect x="9" y="3" width="6" height="10" rx="3"/>
-          <path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>
+          ${ICON_PATHS[iconName]}
         </svg>
       </span>
       <div class="record-info">
-        <div class="record-title">${rec.title}</div>
-        <div class="record-sub">${rec.type} • ${rec.zh}</div>
+        <div class="record-title">${escapeHtml(rec.title)}</div>
+        <div class="record-sub">${escapeHtml(rec.type)} • ${escapeHtml(rec.zh)}</div>
       </div>
     </div>
   `;
@@ -1123,9 +1196,16 @@ function syncEngineBadges() {
   const topBtn = document.getElementById("btnModelToggle");
   const prefBtn = document.getElementById("btnPrefEngine");
   const wsTag = document.getElementById("wsEngineTag");
-  if (topBtn) topBtn.textContent = isAi ? "🧠 AI 精準模式" : "⚡ 極速神經模式";
-  if (prefBtn) prefBtn.textContent = isAi ? "🧠 AI 語境精準" : "⚡ 極速神經網路";
-  if (wsTag) wsTag.textContent = isAi ? "AI 精準" : "極速神經";
+  const iconKey = isAi ? "cpu" : "bolt";
+  if (topBtn) {
+    topBtn.innerHTML = `${framedIcon(iconKey, "mini-icon-frame")}<span>${isAi ? "AI 精準模式" : "極速神經模式"}</span>`;
+  }
+  if (prefBtn) {
+    prefBtn.innerHTML = `${framedIcon(iconKey, "btn-icon-frame")}<span>${isAi ? "AI 語境精準" : "極速神經網路"}</span>`;
+  }
+  if (wsTag) {
+    wsTag.textContent = isAi ? "AI 精準" : "極速神經";
+  }
 }
 
 function switchTab(tabName) {
@@ -1145,9 +1225,9 @@ document.addEventListener("DOMContentLoaded", () => {
 
   document.getElementById("btnRequestAllPerms").onclick = async () => {
     const btn = document.getElementById("btnRequestAllPerms");
-    btn.textContent = "正在請求系統授權...";
+    btn.innerHTML = `${framedIcon("lock")}<span>正在請求系統授權...</span>`;
     await requestExplicitPermissions(true, true);
-    btn.textContent = "🔐 立即向系統請求全部權限";
+    btn.innerHTML = `${framedIcon("lock")}<span>立即向系統請求全部權限</span>`;
   };
 
   const toggleEngine = () => {
@@ -1267,9 +1347,12 @@ document.addEventListener("DOMContentLoaded", () => {
     speakText(document.getElementById("modalZhText").textContent, prefs.tgtLang);
   };
   document.getElementById("btnModalCopy").onclick = () => {
+    const copyBtn = document.getElementById("btnModalCopy");
     navigator.clipboard?.writeText(document.getElementById("modalZhText").textContent);
-    document.getElementById("btnModalCopy").textContent = "✓ 已複製";
-    setTimeout(() => { document.getElementById("btnModalCopy").textContent = "📋 複製"; }, 1200);
+    copyBtn.innerHTML = `${framedIcon("check")}<span>已複製</span>`;
+    setTimeout(() => {
+      copyBtn.innerHTML = `${framedIcon("copy")}<span>複製</span>`;
+    }, 1200);
   };
   document.getElementById("btnModalDelete").onclick = () => {
     records = records.filter((r) => r.id !== activeModalRecordId);
