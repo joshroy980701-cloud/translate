@@ -6,33 +6,43 @@
   <meta name="theme-color" content="#0b0d13" />
   <meta http-equiv="Permissions-Policy" content="camera=(self), microphone=(self), clipboard-read=(self), clipboard-write=(self), display-capture=(self)" />
   <title>OshiLive 即時翻譯</title>
+  <link rel="preconnect" href="https://translate.googleapis.com" crossorigin />
+  <link rel="preconnect" href="https://api.mymemory.translated.net" crossorigin />
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" type="image/svg+xml" href="icon.svg" />
   <link rel="apple-touch-icon" href="icon.svg" />
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
-  <!-- 頁面頂部常駐懸浮字幕條 -->
+  <!-- 頁面頂部常駐懸浮字幕條（可直接在此關閉，無需切換分頁） -->
   <div id="pinnedSubtitleBar" class="pinned-bar hidden">
     <div class="pinned-head">
       <span id="pinnedStatus" class="pinned-badge">
         <span class="mini-icon-frame" aria-hidden="true">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="12" cy="12" r="8"/>
-            <circle cx="12" cy="12" r="2.6"/>
+            <circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2.6"/>
           </svg>
         </span>
-        <span>直播懸浮字幕</span>
+        <span>懸浮字幕</span>
       </span>
       <div class="pinned-actions">
         <button type="button" id="btnPinOrig" class="mini-grad-btn">原文:開</button>
         <button type="button" id="btnPinFont" class="mini-grad-btn">字:中</button>
-        <button type="button" id="btnPinClose" class="mini-grad-btn danger">關閉</button>
+        <button type="button" id="btnPinOpacity" class="mini-grad-btn">透:關</button>
+        <button type="button" id="btnPinClose" class="mini-grad-btn danger" aria-label="關閉懸浮字幕">
+          <span class="mini-icon-frame" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+          </span>
+          <span>關閉</span>
+        </button>
       </div>
     </div>
-    <div id="pinnedZh" class="pinned-zh">等待語音或貼文輸入...</div>
+    <div id="pinnedZh" class="pinned-zh">等待語音、歌詞或文字輸入...</div>
     <div id="pinnedOrig" class="pinned-orig"></div>
   </div>
+
+  <!-- 輕量提示列 -->
+  <div id="toastBar" class="toast-bar hidden" role="status" aria-live="polite"></div>
 
   <div class="app-shell">
     <!-- 頂部導覽與模型切換列 -->
@@ -46,14 +56,13 @@
         </span>
         <div>
           <h1>OshiLive 翻譯</h1>
-          <button type="button" id="btnModelToggle" class="model-pill" title="點擊切換翻譯精準度">
+          <button type="button" id="btnModelToggle" class="model-pill" title="點擊切換翻譯模式">
             <span class="mini-icon-frame" aria-hidden="true">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                <rect x="6" y="6" width="12" height="12" rx="2.5"/>
-                <path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/>
+                <path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z"/>
               </svg>
             </span>
-            <span>AI 精準模式</span>
+            <span>極速神經模式</span>
           </button>
         </div>
       </div>
@@ -66,10 +75,10 @@
           </svg>
         </span>
         <select id="quickSrcLang" aria-label="來源語言">
+          <option value="auto">自動</option>
           <option value="ja">JP 日文</option>
           <option value="en">US 英文</option>
           <option value="ko">KR 韓文</option>
-          <option value="auto">自動</option>
         </select>
         <button type="button" id="btnSwapLang" class="swap-btn" title="互換語言" aria-label="互換語言">
           <span class="mini-icon-frame" aria-hidden="true">
@@ -89,117 +98,66 @@
 
     <!-- 分頁 1：首頁 -->
     <main id="tab-home" class="tab-view active">
-      <!-- 4x3 平面漸層＋邊框化圖示功能矩陣 -->
+      <!-- 對稱 4x3（12 項功能）平面漸層＋邊框化圖示矩陣 -->
       <section class="feature-grid" id="featureGrid" aria-label="翻譯功能選單">
         <button type="button" class="tile-card grad-amber" data-row="1" data-col="1" data-tool="conv">
-          <span class="icon-frame">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M7 10h6M7 14h4"/>
-              <path d="M4 6a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H9l-4 3v-3H6a2 2 0 0 1-2-2V6z"/>
-              <path d="M17 9h1a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2h-1v2.5L14 19h-3a2 2 0 0 1-2-2v-2"/>
-            </svg>
-          </span>
+          <span class="icon-frame"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M7 10h6M7 14h4"/><path d="M4 6a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H9l-4 3v-3H6a2 2 0 0 1-2-2V6z"/><path d="M17 9h1a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2h-1v2.5L14 19h-3a2 2 0 0 1-2-2v-2"/></svg></span>
           <span class="tile-label">對話翻譯</span>
         </button>
 
         <button type="button" class="tile-card grad-cyan" data-row="1" data-col="2" data-tool="image">
-          <span class="icon-frame">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M4 8a2 2 0 0 1 2-2h2l1.5-2h5L16 6h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8z"/>
-              <circle cx="12" cy="12.5" r="3.2"/>
-            </svg>
-          </span>
+          <span class="icon-frame"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8a2 2 0 0 1 2-2h2l1.5-2h5L16 6h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8z"/><circle cx="12" cy="12.5" r="3.2"/></svg></span>
           <span class="tile-label">圖片翻譯</span>
         </button>
 
         <button type="button" class="tile-card grad-emerald" data-row="1" data-col="3" data-tool="simultaneous">
-          <span class="icon-frame">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-              <rect x="9" y="3" width="6" height="10" rx="3"/>
-              <path d="M5 11a7 7 0 0 0 14 0"/>
-              <path d="M12 18v3M8.5 21h7"/>
-            </svg>
-          </span>
+          <span class="icon-frame"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="10" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3M8.5 21h7"/></svg></span>
           <span class="tile-label">同步口譯</span>
         </button>
 
         <button type="button" class="tile-card grad-sky" data-row="1" data-col="4" data-tool="scan">
-          <span class="icon-frame">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/>
-              <path d="M4 12h16"/>
-            </svg>
-          </span>
+          <span class="icon-frame"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/><path d="M4 12h16"/></svg></span>
           <span class="tile-label">掃一掃</span>
         </button>
 
         <button type="button" class="tile-card grad-coral" data-row="2" data-col="1" data-tool="video">
-          <span class="icon-frame">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-              <rect x="3" y="6" width="13" height="12" rx="2.5"/>
-              <path d="M16 10.5l5-3v9l-5-3v-3z"/>
-            </svg>
-          </span>
+          <span class="icon-frame"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="13" height="12" rx="2.5"/><path d="M16 10.5l5-3v9l-5-3v-3z"/></svg></span>
           <span class="tile-label">影片翻譯</span>
         </button>
 
         <button type="button" class="tile-card grad-violet" data-row="2" data-col="2" data-tool="audio">
-          <span class="icon-frame">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4"/>
-            </svg>
-          </span>
+          <span class="icon-frame"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4"/></svg></span>
           <span class="tile-label">音訊翻譯</span>
         </button>
 
         <button type="button" class="tile-card grad-blue" data-row="2" data-col="3" data-tool="doc">
-          <span class="icon-frame">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M6 3h8l4 4v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/>
-              <path d="M14 3v4h4M8 12h8M8 16h5"/>
-            </svg>
-          </span>
+          <span class="icon-frame"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h8l4 4v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M14 3v4h4M8 12h8M8 16h5"/></svg></span>
           <span class="tile-label">文件翻譯</span>
         </button>
 
         <button type="button" class="tile-card grad-teal" data-row="2" data-col="4" data-tool="meeting">
-          <span class="icon-frame">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-              <rect x="4" y="7" width="16" height="11" rx="3"/>
-              <path d="M12 3v4M9 12h.01M15 12h.01M9.5 15h5"/>
-            </svg>
-          </span>
+          <span class="icon-frame"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="7" width="16" height="11" rx="3"/><path d="M12 3v4M9 12h.01M15 12h.01M9.5 15h5"/></svg></span>
           <span class="tile-label">線上會議</span>
         </button>
 
         <button type="button" class="tile-card grad-green" data-row="3" data-col="1" data-tool="phone">
-          <span class="icon-frame">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M6.5 4h3l1.5 4-2 1.5a12 12 0 0 0 5.5 5.5L16 13l4 1.5v3a2 2 0 0 1-2.2 2A15.5 15.5 0 0 1 4.5 6.2 2 2 0 0 1 6.5 4z"/>
-            </svg>
-          </span>
+          <span class="icon-frame"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 4h3l1.5 4-2 1.5a12 12 0 0 0 5.5 5.5L16 13l4 1.5v3a2 2 0 0 1-2.2 2A15.5 15.5 0 0 1 4.5 6.2 2 2 0 0 1 6.5 4z"/></svg></span>
           <span class="tile-label">電話翻譯</span>
         </button>
 
         <button type="button" class="tile-card grad-orange" data-row="3" data-col="2" data-tool="selection">
-          <span class="icon-frame">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-              <rect x="5" y="3" width="14" height="18" rx="2.5"/>
-              <path d="M9 8h6M9 12h6M9 16h3"/>
-              <path d="M15 15l3 3"/>
-            </svg>
-          </span>
+          <span class="icon-frame"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="3" width="14" height="18" rx="2.5"/><path d="M9 8h6M9 12h6M9 16h3"/><path d="M15 15l3 3"/></svg></span>
           <span class="tile-label">劃詞翻譯</span>
         </button>
 
-        <button type="button" class="tile-card tile-wide grad-rose" data-row="3" data-col="3" data-tool="live">
-          <span class="icon-frame">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-              <circle cx="12" cy="12" r="8"/>
-              <circle cx="12" cy="12" r="3"/>
-            </svg>
-          </span>
-          <span class="tile-label">懸浮字幕 / 直播翻譯</span>
+        <button type="button" class="tile-card grad-indigo" data-row="3" data-col="3" data-tool="lyrics">
+          <span class="icon-frame"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M9 17.5V6l11-2v11.5"/><circle cx="6.5" cy="17.5" r="2.5"/><circle cx="17.5" cy="15.5" r="2.5"/></svg></span>
+          <span class="tile-label">歌詞翻譯</span>
+        </button>
+
+        <button type="button" class="tile-card grad-rose" data-row="3" data-col="4" data-tool="live">
+          <span class="icon-frame"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/></svg></span>
+          <span class="tile-label">懸浮字幕</span>
         </button>
       </section>
 
@@ -208,15 +166,11 @@
         <div class="workspace-header">
           <div class="ws-title-wrap">
             <span id="wsBadge" class="ws-badge">同步口譯</span>
-            <span id="wsEngineTag" class="ws-engine">AI 精準</span>
+            <span id="wsEngineTag" class="ws-engine">極速神經</span>
             <span id="wsLatency" class="ws-latency">-- ms</span>
           </div>
           <button type="button" id="btnCloseWorkspace" class="outline-btn">
-            <span class="mini-icon-frame" aria-hidden="true">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M18 15l-6-6-6 6"/>
-              </svg>
-            </span>
+            <span class="mini-icon-frame" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M18 15l-6-6-6 6"/></svg></span>
             <span>收起</span>
           </button>
         </div>
@@ -226,14 +180,10 @@
       <!-- 最近的對話、同傳記錄 -->
       <section class="surface-card recent-card">
         <div class="section-head">
-          <h2>最近的對話、同傳記錄</h2>
+          <h2>最近的翻譯記錄</h2>
           <button type="button" id="btnGoHistory" class="link-btn">
             <span>全部</span>
-            <span class="mini-icon-frame" aria-hidden="true">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M9 6l6 6-6 6"/>
-              </svg>
-            </span>
+            <span class="mini-icon-frame" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></span>
           </button>
         </div>
         <div id="recentList" class="record-list"></div>
@@ -246,11 +196,7 @@
         <div class="section-head">
           <h2>歷史記錄</h2>
           <button type="button" id="btnClearHistory" class="outline-btn danger-outline">
-            <span class="mini-icon-frame" aria-hidden="true">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>
-              </svg>
-            </span>
+            <span class="mini-icon-frame" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg></span>
             <span>清空全部</span>
           </button>
         </div>
@@ -264,15 +210,11 @@
       <section class="surface-card">
         <div class="section-head">
           <button type="button" id="btnPrevMonth" class="outline-btn icon-only-btn" aria-label="上個月">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M15 6l-6 6 6 6"/>
-            </svg>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg>
           </button>
           <h2 id="calendarMonthLabel">2026年 12月</h2>
           <button type="button" id="btnNextMonth" class="outline-btn icon-only-btn" aria-label="下個月">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M9 6l6 6-6 6"/>
-            </svg>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>
           </button>
         </div>
         <div class="cal-weekdays">
@@ -286,7 +228,7 @@
       </section>
     </main>
 
-    <!-- 分頁 4：我（系統權限管理、翻譯模型、字幕偏好與推活詞彙庫） -->
+    <!-- 分頁 4：我（權限、效能、進階 AI API、詞彙庫） -->
     <main id="tab-me" class="tab-view">
       <section class="surface-card">
         <div class="section-head">
@@ -295,69 +237,42 @@
         </div>
         <div class="setting-row mt-12">
           <span class="setting-label-wrap">
-            <span class="row-icon-frame" aria-hidden="true">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M4 8a2 2 0 0 1 2-2h2l1.5-2h5L16 6h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8z"/>
-                <circle cx="12" cy="12.5" r="3"/>
-              </svg>
-            </span>
+            <span class="row-icon-frame" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8a2 2 0 0 1 2-2h2l1.5-2h5L16 6h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8z"/><circle cx="12" cy="12.5" r="3"/></svg></span>
             <span>相機權限（掃一掃）</span>
           </span>
-          <span id="statusPermCam" class="ws-badge">未授權</span>
+          <span id="statusPermCam" class="ws-badge">待檢測</span>
         </div>
         <div class="setting-row mt-10">
           <span class="setting-label-wrap">
-            <span class="row-icon-frame" aria-hidden="true">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-                <rect x="9" y="3" width="6" height="10" rx="3"/>
-                <path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>
-              </svg>
-            </span>
+            <span class="row-icon-frame" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="10" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></span>
             <span>麥克風權限（口譯／對話）</span>
           </span>
-          <span id="statusPermMic" class="ws-badge">未授權</span>
+          <span id="statusPermMic" class="ws-badge">待檢測</span>
         </div>
         <div class="setting-row mt-10">
           <span class="setting-label-wrap">
-            <span class="row-icon-frame" aria-hidden="true">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-                <rect x="8" y="3" width="8" height="4" rx="1"/>
-                <path d="M8 5H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/>
-              </svg>
-            </span>
-            <span>剪貼簿權限（一鍵貼上）</span>
+            <span class="row-icon-frame" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="3" width="8" height="4" rx="1"/><path d="M8 5H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/></svg></span>
+            <span>剪貼簿權限（貼上時觸發）</span>
           </span>
-          <span id="statusPermClip" class="ws-badge">點擊觸發</span>
+          <span id="statusPermClip" class="ws-badge">按需授權</span>
         </div>
         <div class="btn-row mt-12">
           <button type="button" id="btnRequestAllPerms" class="grad-action-btn emerald waterfall-btn" style="--stagger:1">
-            <span class="btn-icon-frame" aria-hidden="true">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                <rect x="5" y="11" width="14" height="9" rx="2"/>
-                <path d="M8 11V8a4 4 0 0 1 8 0v3"/>
-              </svg>
-            </span>
-            <span>立即向系統請求全部權限</span>
+            <span class="btn-icon-frame" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></span>
+            <span>請求相機與麥克風權限</span>
           </button>
-        </div>
-        <div id="permGuideHint" class="record-sub mt-8">
-          若曾點過拒絕，請點瀏覽器網址列左側「鎖頭／設定圖示」開啟相機與麥克風。
         </div>
       </section>
 
       <section class="surface-card mt-12">
-        <h2>翻譯模型與字幕設定</h2>
+        <h2>翻譯效能與字幕設定</h2>
         <div class="setting-row mt-12">
           <span>翻譯引擎模式</span>
-          <button type="button" id="btnPrefEngine" class="grad-pill-btn">
-            <span class="btn-icon-frame" aria-hidden="true">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                <rect x="6" y="6" width="12" height="12" rx="2.5"/>
-                <path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/>
-              </svg>
-            </span>
-            <span>AI 語境精準</span>
-          </button>
+          <button type="button" id="btnPrefEngine" class="grad-pill-btn"></button>
+        </div>
+        <div class="setting-row mt-10">
+          <span>口譯邊說邊翻（低延遲）</span>
+          <button type="button" id="btnPrefInterim" class="outline-btn active">已開啟</button>
         </div>
         <div class="setting-row mt-10">
           <span>顯示原文對照</span>
@@ -375,55 +290,60 @@
 
       <section class="surface-card mt-12">
         <div class="section-head">
-          <h2>推活專屬詞彙替換</h2>
-          <span class="hint-text">格式：原文=譯文</span>
+          <h2>進階 AI API 設定（選填）</h2>
+          <span class="hint-text">僅存於本機裝置</span>
         </div>
-        <textarea id="glossaryInput" class="dark-textarea mt-10" rows="4">推し=我推
+        <p class="record-sub mt-8">填寫後可解鎖「語境精準翻譯／歌詞潤飾」與「音訊／影片檔直接轉錄翻譯」，未填時預設走極速免費線路，不會卡頓等待逾時。</p>
+        <div class="field-stack mt-10">
+          <select id="aiProviderSelect" class="dark-input" aria-label="AI API 類型">
+            <option value="none">停用（僅用極速神經翻譯）</option>
+            <option value="gemini">Gemini API（支援音訊與歌詞潤飾）</option>
+            <option value="openai">OpenAI 相容端點（Chat / Whisper）</option>
+          </select>
+          <input id="aiBaseUrlInput" type="url" class="dark-input hidden" placeholder="Base URL（例如 https://api.openai.com/v1）" />
+          <input id="aiModelInput" type="text" class="dark-input" placeholder="文字翻譯模型名稱（依官方文件填寫）" />
+          <input id="aiAudioModelInput" type="text" class="dark-input hidden" placeholder="音訊轉錄模型名稱（OpenAI 相容必填，如 whisper 類）" />
+          <input id="aiKeyInput" type="password" class="dark-input" autocomplete="off" placeholder="API Key（只存於此裝置瀏覽器）" />
+        </div>
+        <div class="btn-row mt-10">
+          <button type="button" id="btnSaveAiCfg" class="grad-action-btn blue waterfall-btn" style="--stagger:1">
+            <span class="btn-icon-frame" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>
+            <span>儲存 API 設定</span>
+          </button>
+          <button type="button" id="btnClearAiCfg" class="outline-btn danger-outline">清除</button>
+        </div>
+      </section>
+
+      <section class="surface-card mt-12">
+        <div class="section-head">
+          <h2>譯後詞彙校正（不破壞原句文法）</h2>
+          <span class="hint-text">格式：原詞=譯詞</span>
+        </div>
+        <textarea id="glossaryInput" class="dark-textarea mt-10" rows="4">超級聊天=SC超級留言
+Super Chat=SC超級留言
 スパチャ=SC超級留言
+推し=我推
 てぇてぇ=尊死
-草=笑死</textarea>
+直播流=直播</textarea>
       </section>
     </main>
 
     <!-- 底部 4 分頁邊框化圖示導覽列 -->
     <nav class="bottom-nav" aria-label="主導覽列">
       <button type="button" class="nav-item active" data-tab="home">
-        <span class="nav-icon-frame" aria-hidden="true">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M3 10.5L12 3l9 7.5"/>
-            <path d="M5 9.5V19a1.5 1.5 0 0 0 1.5 1.5h11A1.5 1.5 0 0 0 19 19V9.5"/>
-          </svg>
-        </span>
+        <span class="nav-icon-frame" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V19a1.5 1.5 0 0 0 1.5 1.5h11A1.5 1.5 0 0 0 19 19V9.5"/></svg></span>
         <span>首頁</span>
       </button>
-
       <button type="button" class="nav-item" data-tab="history">
-        <span class="nav-icon-frame" aria-hidden="true">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="12" cy="12" r="8.5"/>
-            <path d="M12 7.5V12l3 2"/>
-          </svg>
-        </span>
+        <span class="nav-icon-frame" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg></span>
         <span>歷史記錄</span>
       </button>
-
       <button type="button" class="nav-item" data-tab="calendar">
-        <span class="nav-icon-frame" aria-hidden="true">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-            <rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/>
-            <path d="M8 3v4M16 3v4M3.5 9.5h17"/>
-          </svg>
-        </span>
+        <span class="nav-icon-frame" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M8 3v4M16 3v4M3.5 9.5h17"/></svg></span>
         <span>日曆</span>
       </button>
-
       <button type="button" class="nav-item" data-tab="me">
-        <span class="nav-icon-frame" aria-hidden="true">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="12" cy="8" r="3.5"/>
-            <path d="M5 19.5a7 7 0 0 1 14 0"/>
-          </svg>
-        </span>
+        <span class="nav-icon-frame" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.5"/><path d="M5 19.5a7 7 0 0 1 14 0"/></svg></span>
         <span>我</span>
       </button>
     </nav>
@@ -435,44 +355,26 @@
       <div class="section-head">
         <span id="modalTypeBadge" class="ws-badge">同步口譯</span>
         <button type="button" id="btnCloseModal" class="outline-btn">
-          <span class="mini-icon-frame" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M6 6l12 12M18 6L6 18"/>
-            </svg>
-          </span>
-          <span>關閉</span>
+          <span class="mini-icon-frame" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6L6 18"/></svg></span>
+          <span>儲存關閉</span>
         </button>
       </div>
       <input id="modalTitleInput" type="text" class="dark-input mt-10" placeholder="編輯記錄標題..." />
-      <div class="subtitle-stage-box mt-10">
+      <div class="subtitle-stage-box mt-10 modal-scroll-box">
         <div id="modalZhText" class="stage-zh"></div>
         <div id="modalOrigText" class="stage-orig"></div>
       </div>
       <div class="btn-row mt-12">
         <button type="button" id="btnModalSpeak" class="grad-action-btn blue waterfall-btn" style="--stagger:1">
-          <span class="btn-icon-frame" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M5 9v6h4l5 4V5L9 9H5z"/>
-              <path d="M17 9a4 4 0 0 1 0 6"/>
-            </svg>
-          </span>
+          <span class="btn-icon-frame" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 9v6h4l5 4V5L9 9H5z"/><path d="M17 9a4 4 0 0 1 0 6"/></svg></span>
           <span>朗讀譯文</span>
         </button>
         <button type="button" id="btnModalCopy" class="grad-action-btn emerald waterfall-btn" style="--stagger:2">
-          <span class="btn-icon-frame" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-              <rect x="9" y="9" width="11" height="11" rx="2"/>
-              <path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/>
-            </svg>
-          </span>
+          <span class="btn-icon-frame" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></svg></span>
           <span>複製</span>
         </button>
         <button type="button" id="btnModalDelete" class="grad-action-btn rose waterfall-btn" style="--stagger:3">
-          <span class="btn-icon-frame" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>
-            </svg>
-          </span>
+          <span class="btn-icon-frame" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg></span>
           <span>刪除</span>
         </button>
       </div>
