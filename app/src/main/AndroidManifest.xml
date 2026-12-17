@@ -34,10 +34,6 @@
         android:label="OshiLive 翻譯"
         android:supportsRtl="true"
         android:theme="@style/Theme.AppCompat.DayNight.NoActionBar">
-        android:allowBackup="true"
-        android:label="OshiLive 翻譯"
-        android:supportsRtl="true"
-        android:theme="@style/Theme.AppCompat.DayNight.NoActionBar">
 
         <activity
             android:name=".MainActivity"
