@@ -5,6 +5,7 @@ import android.app.Activity
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
@@ -15,6 +16,7 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.Rect
+import android.graphics.drawable.GradientDrawable
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.media.AudioAttributes
@@ -31,10 +33,13 @@ import android.os.Looper
 import android.os.Process
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.WindowManager
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.app.NotificationCompat
@@ -58,22 +63,36 @@ class LiveTranslateService : Service() {
     companion object {
         const val MODE_FEED = "feed"
         const val MODE_STREAM = "stream"
+        const val ACTION_STOP = "com.joshroy.oshitranslate.action.STOP_OVERLAY"
+        private const val NOTIFICATION_ID = 1001
+        private const val CHANNEL_ID = "oshi_translate_channel"
+
+        // 供 MainActivity 綁定：懸浮窗被外部關閉時同步通知網頁 UI
+        var onOverlayClosed: (() -> Unit)? = null
     }
 
     private var mediaProjection: MediaProjection? = null
     private var virtualDisplay: VirtualDisplay? = null
     private var imageReader: ImageReader? = null
-    private var audioRecord: AudioRecord? = null
-    private var recognizer: OfflineRecognizer? = null
+    @Volatile
+    private var activeAudioRecord: AudioRecord? = null
     private var translator: OfflineTranslator? = null
+    private var audioThread: Thread? = null
+    private var ocrThread: Thread? = null
 
     private lateinit var windowManager: WindowManager
     private var overlayView: View? = null
     private var overlayParams: WindowManager.LayoutParams? = null
+    private var fallbackCloseView: View? = null
+    private var longPressCloseRunnable: Runnable? = null
     private val mainHandler = Handler(Looper.getMainLooper())
 
     @Volatile
     private var isRunning = false
+    @Volatile
+    private var isStopping = false
+    @Volatile
+    private var sessionGen = 0
     @Volatile
     private var currentMode = MODE_STREAM
     @Volatile
@@ -82,21 +101,27 @@ class LiveTranslateService : Service() {
     private var showOriginal = true
     private var fontSizeIndex = 1
 
-    private val isOcrBusy = AtomicBoolean(false)
     private var prevThumb: IntArray? = null
     private val seenStreamLines = ArrayDeque<String>()
 
     private val projectionCallback = object : MediaProjection.Callback() {
         override fun onStop() {
-            isRunning = false
-            updateStatusBadge("● 擷取已中斷")
+            // Android 15+ 點擊狀態列停止投影膠囊或鎖屏時，一併關閉懸浮窗與前景服務
+            stopOverlayAndService()
         }
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val resultCode = intent?.getIntExtra("RESULT_CODE", Activity.RESULT_CANCELED) ?: return START_NOT_STICKY
+        // 優先處理來自通知欄「關閉懸浮窗」的停止指令
+        if (intent?.action == ACTION_STOP) {
+            stopOverlayAndService()
+            return START_NOT_STICKY
+        }
+
+        val resultCode = intent?.getIntExtra("RESULT_CODE", Activity.RESULT_CANCELED)
+            ?: return START_NOT_STICKY
         val data = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             intent.getParcelableExtra("DATA", Intent::class.java)
         } else {
@@ -105,6 +130,11 @@ class LiveTranslateService : Service() {
         } ?: return START_NOT_STICKY
 
         cleanupResources()
+        isStopping = false
+        isMinimized = false
+        prevThumb = null
+        seenStreamLines.clear()
+        val myGen = ++sessionGen
 
         val sourceLang = intent.getStringExtra("SOURCE_LANG") ?: "auto"
         val targetLang = intent.getStringExtra("TARGET_LANG") ?: "zh"
@@ -119,18 +149,26 @@ class LiveTranslateService : Service() {
         refreshModeUI()
 
         val projectionManager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-        mediaProjection = projectionManager.getMediaProjection(resultCode, data)
-        mediaProjection?.registerCallback(projectionCallback, mainHandler)
+        val projection = projectionManager.getMediaProjection(resultCode, data)
+        if (projection == null) {
+            stopOverlayAndService()
+            return START_NOT_STICKY
+        }
+        mediaProjection = projection
+        projection.registerCallback(projectionCallback, mainHandler)
 
-        translator = OfflineTranslator(sourceLang, targetLang, glossaryMap)
-        translator?.prepareDefaultModel(
+        val localTranslator = OfflineTranslator(sourceLang, targetLang, glossaryMap)
+        translator = localTranslator
+        localTranslator.prepareDefaultModel(
             onReady = {
+                if (isStopping || myGen != sessionGen) return@prepareDefaultModel
                 updateStatusBadge(if (currentMode == MODE_STREAM) "🎙️ 直播內錄" else "📱 社群滑動")
                 isRunning = true
-                startInternalAudioRecognition()
-                startContinuousScreenOcr(sourceLang)
+                startInternalAudioRecognition(myGen, projection, localTranslator)
+                startContinuousScreenOcr(myGen, projection, localTranslator, sourceLang)
             },
             onError = { err ->
+                if (isStopping || myGen != sessionGen) return@prepareDefaultModel
                 updateTranslatedText("引擎初始化異常：$err", "")
             }
         )
@@ -150,28 +188,51 @@ class LiveTranslateService : Service() {
     }
 
     private fun startForegroundNotification() {
-        val channelId = "oshi_translate_channel"
         val manager = getSystemService(NotificationManager::class.java)
-        val channel = NotificationChannel(channelId, "即時畫面與語音翻譯", NotificationManager.IMPORTANCE_LOW)
+        val channel = NotificationChannel(
+            CHANNEL_ID,
+            "即時畫面與語音翻譯",
+            NotificationManager.IMPORTANCE_LOW
+        ).apply {
+            setShowBadge(false)
+        }
         manager.createNotificationChannel(channel)
 
-        val notification: Notification = NotificationCompat.Builder(this, channelId)
+        val stopIntent = Intent(this, LiveTranslateService::class.java).apply {
+            action = ACTION_STOP
+        }
+        val stopPendingIntent = PendingIntent.getService(
+            this,
+            0,
+            stopIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val notification: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("OshiLive 低延遲即時翻譯運行中")
-            .setContentText("支援耳機純內錄與社群邊划邊翻")
+            .setContentText("點視窗 ✕、長按氣泡，或按下方按鈕即可直接關閉")
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .addAction(
+                android.R.drawable.ic_menu_close_clear_cancel,
+                "關閉懸浮窗",
+                stopPendingIntent
+            )
             .build()
 
         startForeground(
-            1001,
+            NOTIFICATION_ID,
             notification,
             ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
         )
     }
 
-    @SuppressLint("ClickableViewAccessibility", "InflateParams")
+    @SuppressLint("ClickableViewAccessibility", "InflateParams", "DiscouragedApi")
     private fun setupOverlayWindow() {
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
-        overlayView = LayoutInflater.from(this).inflate(R.layout.overlay_subtitle, null)
+        val inflated = LayoutInflater.from(this).inflate(R.layout.overlay_subtitle, null)
+        fallbackCloseView = null
 
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
@@ -185,12 +246,16 @@ class LiveTranslateService : Service() {
         }
         overlayParams = params
 
-        val cardExpanded = overlayView!!.findViewById<LinearLayout>(R.id.cardExpanded)
-        val btnMiniBubble = overlayView!!.findViewById<TextView>(R.id.btnMiniBubble)
-        val btnToggleMode = overlayView!!.findViewById<TextView>(R.id.btnToggleMode)
-        val btnToggleOrig = overlayView!!.findViewById<TextView>(R.id.btnToggleOrig)
-        val btnFontSize = overlayView!!.findViewById<TextView>(R.id.btnFontSize)
-        val btnMinimize = overlayView!!.findViewById<TextView>(R.id.btnMinimize)
+        val cardExpanded = inflated.findViewById<LinearLayout>(R.id.cardExpanded)
+        val btnMiniBubble = inflated.findViewById<TextView>(R.id.btnMiniBubble)
+        val btnToggleMode = inflated.findViewById<TextView>(R.id.btnToggleMode)
+        val btnToggleOrig = inflated.findViewById<TextView>(R.id.btnToggleOrig)
+        val btnFontSize = inflated.findViewById<TextView>(R.id.btnFontSize)
+        val btnMinimize = inflated.findViewById<TextView>(R.id.btnMinimize)
+
+        // 若 overlay_subtitle.xml 已自訂 btnCloseOverlay 就直接綁定；否則自動補上右上角 ✕ 按鈕
+        val rootView: View = attachCloseButton(inflated, btnMinimize)
+        overlayView = rootView
 
         applyFontAndOriginalPref()
 
@@ -214,11 +279,12 @@ class LiveTranslateService : Service() {
         btnMinimize.setOnClickListener {
             isMinimized = true
             cardExpanded.visibility = View.GONE
+            fallbackCloseView?.visibility = View.GONE
             btnMiniBubble.visibility = View.VISIBLE
             params.width = WindowManager.LayoutParams.WRAP_CONTENT
             params.gravity = Gravity.TOP or Gravity.END
             params.x = 24
-            windowManager.updateViewLayout(overlayView, params)
+            safeUpdateLayout()
             prevThumb = null
         }
 
@@ -226,18 +292,22 @@ class LiveTranslateService : Service() {
             isMinimized = false
             btnMiniBubble.visibility = View.GONE
             cardExpanded.visibility = View.VISIBLE
+            fallbackCloseView?.visibility = View.VISIBLE
             params.width = WindowManager.LayoutParams.MATCH_PARENT
             params.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
             params.x = 0
-            windowManager.updateViewLayout(overlayView, params)
+            safeUpdateLayout()
             prevThumb = null
         }
 
+        val touchSlop = ViewConfiguration.get(this).scaledTouchSlop
+        val longPressTimeoutMs = ViewConfiguration.getLongPressTimeout().toLong().coerceAtLeast(500L)
         var initialX = 0
         var initialY = 0
         var initialTouchX = 0f
         var initialTouchY = 0f
         var isDragging = false
+        var longPressTriggered = false
 
         val dragListener = View.OnTouchListener { v, event ->
             when (event.action) {
@@ -247,30 +317,131 @@ class LiveTranslateService : Service() {
                     initialTouchX = event.rawX
                     initialTouchY = event.rawY
                     isDragging = false
+                    longPressTriggered = false
+                    cancelLongPressClose()
+                    if (v.id == R.id.btnMiniBubble) {
+                        val runnable = Runnable {
+                            if (!isDragging && isMinimized && !isStopping) {
+                                longPressTriggered = true
+                                v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                                stopOverlayAndService()
+                            }
+                        }
+                        longPressCloseRunnable = runnable
+                        mainHandler.postDelayed(runnable, longPressTimeoutMs)
+                    }
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
                     val dx = (event.rawX - initialTouchX).toInt()
                     val dy = (event.rawY - initialTouchY).toInt()
-                    if (abs(dx) > 8 || abs(dy) > 8) {
+                    if (abs(dx) > touchSlop || abs(dy) > touchSlop) {
                         isDragging = true
+                        cancelLongPressClose()
                         if (isMinimized) params.x = initialX - dx
                         params.y = initialY + dy
-                        windowManager.updateViewLayout(overlayView, params)
+                        safeUpdateLayout()
                     }
                     true
                 }
                 MotionEvent.ACTION_UP -> {
-                    if (!isDragging && v.id == R.id.btnMiniBubble) v.performClick()
+                    cancelLongPressClose()
+                    if (!isDragging && !longPressTriggered && v.id == R.id.btnMiniBubble) {
+                        v.performClick()
+                    }
+                    true
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    cancelLongPressClose()
                     true
                 }
                 else -> false
             }
         }
 
-        overlayView!!.setOnTouchListener(dragListener)
+        rootView.setOnTouchListener(dragListener)
         btnMiniBubble.setOnTouchListener(dragListener)
-        windowManager.addView(overlayView, params)
+        windowManager.addView(rootView, params)
+    }
+
+    @SuppressLint("DiscouragedApi")
+    private fun attachCloseButton(inflated: View, btnMinimize: View): View {
+        val customCloseId = resources.getIdentifier("btnCloseOverlay", "id", packageName)
+        if (customCloseId != 0) {
+            val xmlCloseBtn = inflated.findViewById<View?>(customCloseId)
+            if (xmlCloseBtn != null) {
+                xmlCloseBtn.setOnClickListener { stopOverlayAndService() }
+                return inflated
+            }
+        }
+
+        val closeBtn = createCloseButtonView()
+        val parent = btnMinimize.parent
+        if (parent is LinearLayout && parent.orientation == LinearLayout.HORIZONTAL) {
+            val lp = LinearLayout.LayoutParams(dp(28), dp(28)).apply {
+                marginStart = dp(6)
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            val insertIndex = (parent.indexOfChild(btnMinimize) + 1).coerceAtMost(parent.childCount)
+            parent.addView(closeBtn, insertIndex, lp)
+            return inflated
+        }
+
+        // 若版面不是水平 LinearLayout，外包一層 FrameLayout 將 ✕ 疊在右上角
+        val wrapper = FrameLayout(this)
+        wrapper.addView(
+            inflated,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT
+            )
+        )
+        val badgeLp = FrameLayout.LayoutParams(dp(28), dp(28), Gravity.TOP or Gravity.END).apply {
+            topMargin = dp(6)
+            marginEnd = dp(6)
+        }
+        closeBtn.elevation = dp(6).toFloat()
+        wrapper.addView(closeBtn, badgeLp)
+        fallbackCloseView = closeBtn
+        return wrapper
+    }
+
+    private fun createCloseButtonView(): TextView {
+        return TextView(this).apply {
+            text = "✕"
+            gravity = Gravity.CENTER
+            contentDescription = "關閉懸浮視窗"
+            setTextColor(Color.parseColor("#FCA5A5"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#33F43F5E"))
+                cornerRadius = dp(7).toFloat()
+                setStroke(dp(1), Color.parseColor("#99F87171"))
+            }
+            setOnClickListener { stopOverlayAndService() }
+        }
+    }
+
+    private fun cancelLongPressClose() {
+        longPressCloseRunnable?.let { mainHandler.removeCallbacks(it) }
+        longPressCloseRunnable = null
+    }
+
+    private fun safeUpdateLayout() {
+        val view = overlayView ?: return
+        val params = overlayParams ?: return
+        if (::windowManager.isInitialized && view.isAttachedToWindow) {
+            runCatching { windowManager.updateViewLayout(view, params) }
+        }
+    }
+
+    private fun stopOverlayAndService() {
+        if (isStopping) return
+        isStopping = true
+        cleanupResources()
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        mainHandler.post { onOverlayClosed?.invoke() }
+        stopSelf()
     }
 
     private fun applyFontAndOriginalPref() {
@@ -331,8 +502,14 @@ class LiveTranslateService : Service() {
     }
 
     @SuppressLint("MissingPermission")
-    private fun startInternalAudioRecognition() {
-        thread(name = "FastAudioThread") {
+    private fun startInternalAudioRecognition(
+        myGen: Int,
+        projection: MediaProjection,
+        localTranslator: OfflineTranslator
+    ) {
+        audioThread = thread(name = "FastAudioThread") {
+            var localRecognizer: OfflineRecognizer? = null
+            var localRecord: AudioRecord? = null
             try {
                 val config = OfflineRecognizerConfig(
                     modelConfig = OfflineModelConfig(
@@ -344,9 +521,8 @@ class LiveTranslateService : Service() {
                         debug = false
                     )
                 )
-                recognizer = OfflineRecognizer(assetManager = assets, config = config)
+                localRecognizer = OfflineRecognizer(assetManager = assets, config = config)
 
-                val projection = mediaProjection ?: return@thread
                 val captureConfig = AudioPlaybackCaptureConfiguration.Builder(projection)
                     .addMatchingUsage(AudioAttributes.USAGE_MEDIA)
                     .addMatchingUsage(AudioAttributes.USAGE_GAME)
@@ -367,13 +543,15 @@ class LiveTranslateService : Service() {
                     AudioFormat.ENCODING_PCM_16BIT
                 )
 
-                audioRecord = AudioRecord.Builder()
+                localRecord = AudioRecord.Builder()
                     .setAudioFormat(audioFormat)
                     .setBufferSizeInBytes(minBuf * 2)
                     .setAudioPlaybackCaptureConfig(captureConfig)
                     .build()
 
-                audioRecord?.startRecording()
+                activeAudioRecord = localRecord
+                if (!isRunning || myGen != sessionGen) return@thread
+                localRecord.startRecording()
 
                 val readChunk = ShortArray(1600)
                 val preRollBuffer = ArrayDeque<FloatArray>()
@@ -382,17 +560,24 @@ class LiveTranslateService : Service() {
                 var lastVoiceMs = System.currentTimeMillis()
                 var chunkStartMs = System.currentTimeMillis()
 
-                while (isRunning) {
+                while (isRunning && myGen == sessionGen) {
                     if (currentMode != MODE_STREAM) {
                         speechBuffer.clear()
                         preRollBuffer.clear()
                         isSpeaking = false
-                        Thread.sleep(200)
+                        try {
+                            Thread.sleep(200)
+                        } catch (_: InterruptedException) {
+                            break
+                        }
                         continue
                     }
 
-                    val readCount = audioRecord?.read(readChunk, 0, readChunk.size) ?: 0
-                    if (readCount <= 0) continue
+                    val readCount = localRecord.read(readChunk, 0, readChunk.size)
+                    if (readCount <= 0) {
+                        if (!isRunning || myGen != sessionGen) break
+                        continue
+                    }
 
                     var sumSq = 0.0
                     val floatChunk = FloatArray(readCount)
@@ -428,7 +613,7 @@ class LiveTranslateService : Service() {
                         speechBuffer.clear()
                         isSpeaking = false
 
-                        if (samples.size > sampleRate * 0.35) {
+                        if (samples.size > sampleRate * 0.35 && isRunning && myGen == sessionGen) {
                             var peak = 0.001f
                             for (s in samples) peak = max(peak, abs(s))
                             val gain = (0.35f / peak).coerceIn(1.0f, 15.0f)
@@ -438,19 +623,17 @@ class LiveTranslateService : Service() {
                                 }
                             }
 
-                            val stream = recognizer?.createStream()
-                            if (stream != null) {
-                                stream.acceptWaveform(samples, sampleRate)
-                                recognizer?.decode(stream)
-                                val rawResult = recognizer?.getResult(stream)?.text ?: ""
-                                stream.release()
+                            val stream = localRecognizer.createStream()
+                            stream.acceptWaveform(samples, sampleRate)
+                            localRecognizer.decode(stream)
+                            val rawResult = localRecognizer.getResult(stream)?.text ?: ""
+                            stream.release()
 
-                                val cleanSpeech = cleanSenseVoiceOutput(rawResult)
-                                if (cleanSpeech.length >= 2 && currentMode == MODE_STREAM) {
-                                    translator?.translateSmart(cleanSpeech, skipIfSameAsTarget = false) { translated ->
-                                        if (!translated.isNullOrEmpty() && currentMode == MODE_STREAM) {
-                                            updateTranslatedText(translated, cleanSpeech)
-                                        }
+                            val cleanSpeech = cleanSenseVoiceOutput(rawResult)
+                            if (cleanSpeech.length >= 2 && currentMode == MODE_STREAM && isRunning && myGen == sessionGen) {
+                                localTranslator.translateSmart(cleanSpeech, skipIfSameAsTarget = false) { translated ->
+                                    if (!translated.isNullOrEmpty() && currentMode == MODE_STREAM && isRunning && myGen == sessionGen) {
+                                        updateTranslatedText(translated, cleanSpeech)
                                     }
                                 }
                             }
@@ -458,12 +641,25 @@ class LiveTranslateService : Service() {
                     }
                 }
             } catch (t: Throwable) {
-                updateTranslatedText("內錄音訊異常：${t.message}", "")
+                if (isRunning && myGen == sessionGen) {
+                    updateTranslatedText("內錄音訊異常：${t.message}", "")
+                }
+            } finally {
+                // 在同一條執行緒安全釋放，避免關閉當下正在 decode 造成閃退
+                if (activeAudioRecord === localRecord) activeAudioRecord = null
+                runCatching { localRecord?.stop() }
+                runCatching { localRecord?.release() }
+                runCatching { localRecognizer?.release() }
             }
         }
     }
 
-    private fun startContinuousScreenOcr(sourceLang: String) {
+    private fun startContinuousScreenOcr(
+        myGen: Int,
+        projection: MediaProjection,
+        localTranslator: OfflineTranslator,
+        sourceLang: String
+    ) {
         try {
             val metrics = resources.displayMetrics
             val scale = 0.5f
@@ -471,79 +667,103 @@ class LiveTranslateService : Service() {
             val height = (metrics.heightPixels * scale).toInt()
             val density = metrics.densityDpi
 
-            imageReader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2)
-            virtualDisplay = mediaProjection?.createVirtualDisplay(
+            val localReader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2)
+            imageReader = localReader
+            virtualDisplay = projection.createVirtualDisplay(
                 "OshiScrollOcrDisplay",
                 width,
                 height,
                 density,
                 DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
-                imageReader?.surface,
+                localReader.surface,
                 null,
                 mainHandler
             )
 
             val jaLatinRecognizer = TextRecognition.getClient(JapaneseTextRecognizerOptions.Builder().build())
             val koRecognizer = TextRecognition.getClient(KoreanTextRecognizerOptions.Builder().build())
+            val ocrBusy = AtomicBoolean(false)
 
-            thread(name = "FastOcrThread") {
-                while (isRunning) {
-                    val sleepMs = if (currentMode == MODE_FEED) 300L else 1200L
-                    Thread.sleep(sleepMs)
-
-                    if (isMinimized || isOcrBusy.get()) continue
-
-                    val image = imageReader?.acquireLatestImage() ?: continue
-                    try {
-                        val plane = image.planes[0]
-                        val buffer = plane.buffer
-                        val pixelStride = plane.pixelStride
-                        val rowStride = plane.rowStride
-                        val rowPadding = rowStride - pixelStride * width
-
-                        val rawBitmap = Bitmap.createBitmap(
-                            width + rowPadding / pixelStride,
-                            height,
-                            Bitmap.Config.ARGB_8888
-                        )
-                        rawBitmap.copyPixelsFromBuffer(buffer)
-
-                        val screenBitmap = Bitmap.createBitmap(rawBitmap, 0, 0, width, height)
-                        rawBitmap.recycle()
-
-                        maskOverlayArea(screenBitmap, scale)
-
-                        if (!hasFrameChanged(screenBitmap)) {
-                            screenBitmap.recycle()
-                            continue
+            ocrThread = thread(name = "FastOcrThread") {
+                try {
+                    while (isRunning && myGen == sessionGen) {
+                        val sleepMs = if (currentMode == MODE_FEED) 300L else 1200L
+                        try {
+                            Thread.sleep(sleepMs)
+                        } catch (_: InterruptedException) {
+                            break
                         }
 
-                        val targetBitmap = if (currentMode == MODE_STREAM) {
-                            val cropTop = (height * 0.52f).toInt()
-                            val chatBmp = Bitmap.createBitmap(screenBitmap, 0, cropTop, width, height - cropTop)
-                            screenBitmap.recycle()
-                            chatBmp
-                        } else {
-                            val topMargin = (height * 0.06f).toInt()
-                            val bottomMargin = (height * 0.94f).toInt()
-                            val feedBmp = Bitmap.createBitmap(screenBitmap, 0, topMargin, width, bottomMargin - topMargin)
-                            screenBitmap.recycle()
-                            feedBmp
-                        }
+                        if (!isRunning || myGen != sessionGen || isMinimized || ocrBusy.get()) continue
 
-                        isOcrBusy.set(true)
-                        processBitmapOcr(targetBitmap, sourceLang, jaLatinRecognizer, koRecognizer)
-                    } catch (_: Throwable) {
-                        isOcrBusy.set(false)
-                    } finally {
-                        image.close()
+                        val image = try {
+                            localReader.acquireLatestImage()
+                        } catch (_: Throwable) {
+                            null
+                        } ?: continue
+
+                        try {
+                            val plane = image.planes[0]
+                            val buffer = plane.buffer
+                            val pixelStride = plane.pixelStride
+                            val rowStride = plane.rowStride
+                            val rowPadding = rowStride - pixelStride * width
+
+                            val rawBitmap = Bitmap.createBitmap(
+                                width + rowPadding / pixelStride,
+                                height,
+                                Bitmap.Config.ARGB_8888
+                            )
+                            rawBitmap.copyPixelsFromBuffer(buffer)
+
+                            val screenBitmap = Bitmap.createBitmap(rawBitmap, 0, 0, width, height)
+                            rawBitmap.recycle()
+
+                            maskOverlayArea(screenBitmap, scale)
+
+                            if (!hasFrameChanged(screenBitmap)) {
+                                screenBitmap.recycle()
+                                continue
+                            }
+
+                            val targetBitmap = if (currentMode == MODE_STREAM) {
+                                val cropTop = (height * 0.52f).toInt()
+                                val chatBmp = Bitmap.createBitmap(screenBitmap, 0, cropTop, width, height - cropTop)
+                                screenBitmap.recycle()
+                                chatBmp
+                            } else {
+                                val topMargin = (height * 0.06f).toInt()
+                                val bottomMargin = (height * 0.94f).toInt()
+                                val feedBmp = Bitmap.createBitmap(screenBitmap, 0, topMargin, width, bottomMargin - topMargin)
+                                screenBitmap.recycle()
+                                feedBmp
+                            }
+
+                            ocrBusy.set(true)
+                            processBitmapOcr(
+                                myGen,
+                                targetBitmap,
+                                sourceLang,
+                                localTranslator,
+                                jaLatinRecognizer,
+                                koRecognizer,
+                                ocrBusy
+                            )
+                        } catch (_: Throwable) {
+                            ocrBusy.set(false)
+                        } finally {
+                            image.close()
+                        }
                     }
+                } finally {
+                    jaLatinRecognizer.close()
+                    koRecognizer.close()
                 }
-                jaLatinRecognizer.close()
-                koRecognizer.close()
             }
         } catch (t: Throwable) {
-            updateTranslatedText("畫面擷取異常：${t.message}", "")
+            if (isRunning && myGen == sessionGen) {
+                updateTranslatedText("畫面擷取異常：${t.message}", "")
+            }
         }
     }
 
@@ -614,13 +834,17 @@ class LiveTranslateService : Service() {
     }
 
     private fun processBitmapOcr(
+        myGen: Int,
         bitmap: Bitmap,
         sourceLang: String,
+        localTranslator: OfflineTranslator,
         jaLatinRecognizer: com.google.mlkit.vision.text.TextRecognizer,
-        koRecognizer: com.google.mlkit.vision.text.TextRecognizer
+        koRecognizer: com.google.mlkit.vision.text.TextRecognizer,
+        ocrBusy: AtomicBoolean
     ) {
         thread(name = "OcrWorker") {
             try {
+                if (!isRunning || myGen != sessionGen) return@thread
                 val inputImage = InputImage.fromBitmap(bitmap, 0)
                 val extractedBlocks = LinkedHashSet<String>()
 
@@ -639,15 +863,16 @@ class LiveTranslateService : Service() {
                     res.textBlocks.forEach { extractedBlocks.add(mergeLinesNaturally(it.text)) }
                 }
 
+                if (!isRunning || myGen != sessionGen) return@thread
                 if (currentMode == MODE_FEED) {
-                    handleFeedBlocks(extractedBlocks.toList())
+                    handleFeedBlocks(myGen, localTranslator, extractedBlocks.toList())
                 } else {
-                    handleStreamChatBlocks(extractedBlocks.toList())
+                    handleStreamChatBlocks(myGen, localTranslator, extractedBlocks.toList())
                 }
             } catch (_: Throwable) {
             } finally {
                 bitmap.recycle()
-                isOcrBusy.set(false)
+                ocrBusy.set(false)
             }
         }
     }
@@ -662,19 +887,27 @@ class LiveTranslateService : Service() {
         return false
     }
 
-    private fun handleFeedBlocks(cleanBlocks: List<String>) {
+    private fun handleFeedBlocks(
+        myGen: Int,
+        localTranslator: OfflineTranslator,
+        cleanBlocks: List<String>
+    ) {
         val primaryPost = cleanBlocks
             .filter { !isNoiseText(it) }
             .maxByOrNull { it.length } ?: return
 
-        translator?.translateSmart(primaryPost, skipIfSameAsTarget = true) { translated ->
-            if (!translated.isNullOrEmpty() && currentMode == MODE_FEED) {
+        localTranslator.translateSmart(primaryPost, skipIfSameAsTarget = true) { translated ->
+            if (!translated.isNullOrEmpty() && currentMode == MODE_FEED && isRunning && myGen == sessionGen) {
                 updateTranslatedText(translated, primaryPost)
             }
         }
     }
 
-    private fun handleStreamChatBlocks(cleanBlocks: List<String>) {
+    private fun handleStreamChatBlocks(
+        myGen: Int,
+        localTranslator: OfflineTranslator,
+        cleanBlocks: List<String>
+    ) {
         val newComments = mutableListOf<String>()
         for (line in cleanBlocks) {
             if (!isNoiseText(line) && !seenStreamLines.contains(line)) {
@@ -684,8 +917,8 @@ class LiveTranslateService : Service() {
             }
         }
         val latestChat = newComments.lastOrNull() ?: return
-        translator?.translateSmart(latestChat, skipIfSameAsTarget = false) { translated ->
-            if (!translated.isNullOrEmpty() && currentMode == MODE_STREAM) {
+        localTranslator.translateSmart(latestChat, skipIfSameAsTarget = false) { translated ->
+            if (!translated.isNullOrEmpty() && currentMode == MODE_STREAM && isRunning && myGen == sessionGen) {
                 updateChatText("💬 $translated")
             }
         }
@@ -714,30 +947,73 @@ class LiveTranslateService : Service() {
         }
     }
 
+    private fun removeOverlaySafely() {
+        val view = overlayView ?: return
+        overlayView = null
+        fallbackCloseView = null
+        val removeBlock = {
+            if (::windowManager.isInitialized && view.isAttachedToWindow) {
+                runCatching { windowManager.removeView(view) }
+            }
+        }
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            removeBlock()
+        } else {
+            mainHandler.post(removeBlock)
+        }
+    }
+
     private fun cleanupResources() {
         isRunning = false
-        try { audioRecord?.stop() } catch (_: Exception) {}
-        try { audioRecord?.release() } catch (_: Exception) {}
-        audioRecord = null
-        try { virtualDisplay?.release() } catch (_: Exception) {}
-        virtualDisplay = null
-        try { imageReader?.close() } catch (_: Exception) {}
-        imageReader = null
-        try { mediaProjection?.unregisterCallback(projectionCallback) } catch (_: Exception) {}
-        try { mediaProjection?.stop() } catch (_: Exception) {}
-        mediaProjection = null
-        try { recognizer?.release() } catch (_: Exception) {}
-        recognizer = null
-        try { translator?.close() } catch (_: Exception) {}
+        sessionGen++
+        cancelLongPressClose()
+        removeOverlaySafely()
+
+        val oldAudioRecord = activeAudioRecord
+        activeAudioRecord = null
+        val oldAudioThread = audioThread
+        audioThread = null
+        val oldOcrThread = ocrThread
+        ocrThread = null
+        val oldTranslator = translator
         translator = null
-        overlayView?.let {
-            try { windowManager.removeView(it) } catch (_: Exception) {}
+
+        runCatching { oldAudioRecord?.stop() }
+        oldAudioThread?.interrupt()
+        oldOcrThread?.interrupt()
+
+        runCatching { virtualDisplay?.release() }
+        virtualDisplay = null
+        runCatching { imageReader?.close() }
+        imageReader = null
+        runCatching { mediaProjection?.unregisterCallback(projectionCallback) }
+        runCatching { mediaProjection?.stop() }
+        mediaProjection = null
+
+        if (oldTranslator != null) {
+            thread(name = "OshiCleanupThread", isDaemon = true) {
+                runCatching { oldAudioThread?.join(800) }
+                runCatching { oldOcrThread?.join(500) }
+                runCatching { oldTranslator.close() }
+            }
         }
-        overlayView = null
     }
 
     override fun onDestroy() {
+        val shouldNotify = !isStopping
+        isStopping = true
         cleanupResources()
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        if (shouldNotify) {
+            onOverlayClosed?.invoke()
+        }
         super.onDestroy()
     }
+
+    private fun dp(value: Int): Int =
+        TypedValue.applyDimension(
+            TypedValue.COMPLEX_UNIT_DIP,
+            value.toFloat(),
+            resources.displayMetrics
+        ).toInt()
 }
