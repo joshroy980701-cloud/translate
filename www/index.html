@@ -22,15 +22,15 @@
             <circle cx="12" cy="12" r="2.6"/>
           </svg>
         </span>
-        <span>直播懸浮字幕</span>
+        <span>懸浮字幕</span>
       </span>
       <div class="pinned-actions">
         <button type="button" id="btnPinOrig" class="mini-grad-btn">原文:開</button>
         <button type="button" id="btnPinFont" class="mini-grad-btn">字:中</button>
-        <button type="button" id="btnPinClose" class="mini-grad-btn danger">關閉</button>
+        <button type="button" id="btnPinClose" class="mini-grad-btn danger">✕ 關閉</button>
       </div>
     </div>
-    <div id="pinnedZh" class="pinned-zh">等待語音或貼文輸入...</div>
+    <div id="pinnedZh" class="pinned-zh">等待語音、歌詞或貼文輸入...</div>
     <div id="pinnedOrig" class="pinned-orig"></div>
   </div>
 
@@ -87,7 +87,7 @@
       </div>
     </header>
 
-    <!-- 分頁 1：首頁 -->
+    <!-- 分頁 1：首頁（4×3 對稱 12 功能） -->
     <main id="tab-home" class="tab-view active">
       <section class="feature-grid" id="featureGrid" aria-label="翻譯功能選單">
         <button type="button" class="tile-card grad-amber" data-row="1" data-col="1" data-tool="conv">
@@ -191,14 +191,25 @@
           <span class="tile-label">劃詞翻譯</span>
         </button>
 
-        <button type="button" class="tile-card tile-wide grad-rose" data-row="3" data-col="3" data-tool="live">
+        <button type="button" class="tile-card grad-fuchsia" data-row="3" data-col="3" data-tool="lyrics">
+          <span class="icon-frame">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M9 18V5l12-2v13"/>
+              <circle cx="6" cy="18" r="3"/>
+              <circle cx="18" cy="16" r="3"/>
+            </svg>
+          </span>
+          <span class="tile-label">歌詞翻譯</span>
+        </button>
+
+        <button type="button" class="tile-card grad-rose" data-row="3" data-col="4" data-tool="live">
           <span class="icon-frame">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
               <circle cx="12" cy="12" r="8"/>
               <circle cx="12" cy="12" r="3"/>
             </svg>
           </span>
-          <span class="tile-label">懸浮字幕 / 直播翻譯</span>
+          <span class="tile-label">懸浮字幕</span>
         </button>
       </section>
 
@@ -396,7 +407,7 @@
               <input id="sttKeyInput" type="password" class="dark-input" placeholder="STT API Key" />
             </div>
 
-            <div class="field-label mt-12">自訂 LLM 翻譯端點（選用「自訂 LLM API」模式時使用）</div>
+            <div class="field-label mt-12">自訂 LLM 翻譯端點（選用「自訂 LLM API」模式時使用，含歌詞意譯）</div>
             <input id="llmEndpointInput" type="url" class="dark-input mt-6" placeholder="例如 https://api.openai.com/v1/chat/completions" />
             <div class="btn-row mt-6">
               <input id="llmModelInput" type="text" class="dark-input" placeholder="模型名稱" />
