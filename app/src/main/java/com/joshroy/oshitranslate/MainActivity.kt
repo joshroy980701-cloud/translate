@@ -9,6 +9,7 @@ import android.content.pm.PackageManager
 import android.graphics.Color
 import android.media.projection.MediaProjectionManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.webkit.JavascriptInterface
@@ -22,12 +23,14 @@ import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import org.json.JSONObject
 
 class MainActivity : AppCompatActivity() {
 
     private lateinit var webView: WebView
     private var pendingWebPermissionRequest: PermissionRequest? = null
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
+    private var pendingStartCaptureAfterPerm = false
 
     private var pendingMode = LiveTranslateService.MODE_STREAM
     private var pendingSrc = "auto"
@@ -44,9 +47,18 @@ class MainActivity : AppCompatActivity() {
         val micGranted = grants[Manifest.permission.RECORD_AUDIO] == true ||
             ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
+        // 僅授予使用者實際允許的資源，避免單一權限通過時誤授權另一項
         pendingWebPermissionRequest?.let { req ->
-            if (camGranted || micGranted) {
-                req.grant(req.resources)
+            val grantedResources = req.resources.filter { res ->
+                when (res) {
+                    PermissionRequest.RESOURCE_VIDEO_CAPTURE -> camGranted
+                    PermissionRequest.RESOURCE_AUDIO_CAPTURE -> micGranted
+                    else -> false
+                }
+            }.toTypedArray()
+
+            if (grantedResources.isNotEmpty()) {
+                req.grant(grantedResources)
             } else {
                 req.deny()
             }
@@ -54,17 +66,47 @@ class MainActivity : AppCompatActivity() {
         }
 
         runOnUiThread {
-            webView.evaluateJavascript(
-                "if(window.onNativePermissionsResult){window.onNativePermissionsResult($camGranted,$micGranted);}",
-                null
-            )
+            if (!isDestroyed && !isFinishing && ::webView.isInitialized) {
+                webView.evaluateJavascript(
+                    "if(window.onNativePermissionsResult){window.onNativePermissionsResult($camGranted,$micGranted);}",
+                    null
+                )
+            }
+        }
+
+        // 若是按下「開始擷取」後被導去補麥克風權限，授權後自動繼續啟動
+        if (pendingStartCaptureAfterPerm) {
+            pendingStartCaptureAfterPerm = false
+            if (micGranted) {
+                requestScreenCapture()
+            } else {
+                notifyWebStatus("● 缺少麥克風權限，無法啟動內錄翻譯")
+            }
         }
     }
 
     private val fileChooserLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
-        val results = WebChromeClient.FileChooserParams.parseResult(result.resultCode, result.data)
+        val parsed = WebChromeClient.FileChooserParams.parseResult(result.resultCode, result.data)
+        val results = if (parsed != null) {
+            parsed
+        } else if (result.resultCode == Activity.RESULT_OK && result.data != null) {
+            val data = result.data!!
+            when {
+                data.data != null -> arrayOf(data.data!!)
+                data.clipData != null -> {
+                    val clip = data.clipData!!
+                    (0 until clip.itemCount)
+                        .mapNotNull { clip.getItemAt(it).uri }
+                        .toTypedArray()
+                        .takeIf { it.isNotEmpty() }
+                }
+                else -> null
+            }
+        } else {
+            null
+        }
         filePathCallback?.onReceiveValue(results)
         filePathCallback = null
     }
@@ -83,8 +125,12 @@ class MainActivity : AppCompatActivity() {
                 putExtra("FONT_SIZE_INDEX", pendingFontIdx)
                 putExtra("GLOSSARY", pendingGlossary)
             }
-            ContextCompat.startForegroundService(this, serviceIntent)
-            notifyWebStatus("● 運行中：已啟動低延遲繁中懸浮翻譯")
+            try {
+                ContextCompat.startForegroundService(this, serviceIntent)
+                notifyWebStatus("● 運行中：已啟動低延遲繁中懸浮翻譯")
+            } catch (e: Exception) {
+                notifyWebStatus("● 啟動服務失敗：${e.message ?: "系統限制背景啟動"}")
+            }
         } else {
             notifyWebStatus("● 已取消：請選擇「整個螢幕」並點立即開始")
         }
@@ -124,9 +170,16 @@ class MainActivity : AppCompatActivity() {
                     if (needed.isEmpty()) {
                         request.grant(request.resources)
                     } else {
+                        pendingWebPermissionRequest?.deny()
                         pendingWebPermissionRequest = request
                         multiPermissionLauncher.launch(needed.toTypedArray())
                     }
+                }
+            }
+
+            override fun onPermissionRequestCanceled(request: PermissionRequest) {
+                if (pendingWebPermissionRequest === request) {
+                    pendingWebPermissionRequest = null
                 }
             }
 
@@ -138,9 +191,22 @@ class MainActivity : AppCompatActivity() {
                 filePathCallback?.onReceiveValue(null)
                 filePathCallback = callback
                 return try {
-                    val intent = fileChooserParams?.createIntent() ?: Intent(Intent.ACTION_GET_CONTENT).apply {
-                        addCategory(Intent.CATEGORY_OPENABLE)
-                        type = "*/*"
+                    val accepts = fileChooserParams?.acceptTypes?.filter { it.isNotBlank() }.orEmpty()
+                    // 字幕或文字檔（.srt/.vtt/.lrc/.md/.csv）在 Android 預設 createIntent() 下常會反灰無法選取，改用通用選檔器
+                    val needsGenericPicker = accepts.isEmpty() || accepts.any {
+                        val t = it.trim().lowercase()
+                        t.startsWith(".") || t == "*/*" || t.startsWith("text/")
+                    }
+                    val intent = if (needsGenericPicker) {
+                        Intent(Intent.ACTION_GET_CONTENT).apply {
+                            addCategory(Intent.CATEGORY_OPENABLE)
+                            type = "*/*"
+                        }
+                    } else {
+                        fileChooserParams?.createIntent() ?: Intent(Intent.ACTION_GET_CONTENT).apply {
+                            addCategory(Intent.CATEGORY_OPENABLE)
+                            type = "*/*"
+                        }
                     }
                     fileChooserLauncher.launch(intent)
                     true
@@ -151,18 +217,73 @@ class MainActivity : AppCompatActivity() {
             }
         }
         webView.addJavascriptInterface(WebAppBridge(), "OshiBridge")
+
+        // 懸浮視窗從外部（✕ / 長按氣泡 / 通知欄 / 停止投影）關閉時，同步更新網頁 UI
+        LiveTranslateService.onOverlayClosed = {
+            runOnUiThread {
+                if (!isDestroyed && !isFinishing && ::webView.isInitialized) {
+                    webView.evaluateJavascript(
+                        "if(window.onNativeCaptureStopped){window.onNativeCaptureStopped();}",
+                        null
+                    )
+                }
+            }
+        }
+
         webView.loadUrl("file:///android_asset/www/index.html")
     }
 
+    override fun onPause() {
+        if (::webView.isInitialized) webView.onPause()
+        super.onPause()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (::webView.isInitialized) webView.onResume()
+    }
+
+    override fun onDestroy() {
+        LiveTranslateService.onOverlayClosed = null
+        pendingWebPermissionRequest?.deny()
+        pendingWebPermissionRequest = null
+        filePathCallback?.onReceiveValue(null)
+        filePathCallback = null
+        if (::webView.isInitialized) {
+            webView.removeJavascriptInterface("OshiBridge")
+            webView.stopLoading()
+            webView.destroy()
+        }
+        super.onDestroy()
+    }
+
+    private fun buildRuntimePermissions(includeCamera: Boolean): Array<String> {
+        val list = mutableListOf(Manifest.permission.RECORD_AUDIO)
+        if (includeCamera) list.add(Manifest.permission.CAMERA)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            list.add(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        return list.toTypedArray()
+    }
+
     private fun requestScreenCapture() {
-        val projectionManager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-        screenCaptureLauncher.launch(projectionManager.createScreenCaptureIntent())
+        try {
+            val projectionManager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+            screenCaptureLauncher.launch(projectionManager.createScreenCaptureIntent())
+        } catch (e: Exception) {
+            notifyWebStatus("● 無法開啟螢幕擷取授權：${e.message ?: "裝置不支援"}")
+        }
     }
 
     private fun notifyWebStatus(message: String) {
-        val escaped = message.replace("'", "\\'")
+        val quoted = JSONObject.quote(message)
         runOnUiThread {
-            webView.evaluateJavascript("if(window.onNativeStatusUpdate){window.onNativeStatusUpdate('$escaped');}", null)
+            if (!isDestroyed && !isFinishing && ::webView.isInitialized) {
+                webView.evaluateJavascript(
+                    "if(window.onNativeStatusUpdate){window.onNativeStatusUpdate($quoted);}",
+                    null
+                )
+            }
         }
     }
 
@@ -170,12 +291,8 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun requestAllPermissions() {
             runOnUiThread {
-                multiPermissionLauncher.launch(
-                    arrayOf(
-                        Manifest.permission.CAMERA,
-                        Manifest.permission.RECORD_AUDIO
-                    )
-                )
+                pendingStartCaptureAfterPerm = false
+                multiPermissionLauncher.launch(buildRuntimePermissions(includeCamera = true))
             }
         }
 
@@ -198,21 +315,22 @@ class MainActivity : AppCompatActivity() {
 
                 if (!Settings.canDrawOverlays(this@MainActivity)) {
                     Toast.makeText(this@MainActivity, "請開啟「顯示在其他應用程式上層」開關後返回", Toast.LENGTH_LONG).show()
-                    startActivity(
-                        Intent(
-                            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                            Uri.parse("package:$packageName")
+                    runCatching {
+                        startActivity(
+                            Intent(
+                                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                Uri.parse("package:$packageName")
+                            )
                         )
-                    )
+                    }
                     return@runOnUiThread
                 }
 
                 if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.RECORD_AUDIO)
                     != PackageManager.PERMISSION_GRANTED
                 ) {
-                    multiPermissionLauncher.launch(
-                        arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA)
-                    )
+                    pendingStartCaptureAfterPerm = true
+                    multiPermissionLauncher.launch(buildRuntimePermissions(includeCamera = true))
                     return@runOnUiThread
                 }
 
